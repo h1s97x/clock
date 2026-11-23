@@ -12,3 +12,4 @@ The format is based on Keep a Changelog.
 - Technical decision and execution plan documents.
 - Pure Kotlin time domain: deadline countdown, monotonic stopwatch, IANA world clock helpers.
 - Unit tests for DST boundaries, pause/resume, sleep recovery and laps.
+- Minimal live Clock screen using ZenKit DS v1 theme.

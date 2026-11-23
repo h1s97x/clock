@@ -1,0 +1,65 @@
+package com.zenkit.clock.domain.time
+
+data class CountdownState(
+    val durationMillis: Long,
+    val endAtMillis: Long? = null,
+    val remainingWhenPausedMillis: Long? = null,
+    val status: Status = Status.IDLE,
+) {
+    enum class Status { IDLE, RUNNING, PAUSED, FINISHED }
+}
+
+object Countdown {
+    fun start(durationMillis: Long, nowMillis: Long): CountdownState =
+        CountdownState(
+            durationMillis = durationMillis.coerceAtLeast(0),
+            endAtMillis = nowMillis + durationMillis.coerceAtLeast(0),
+            status = CountdownState.Status.RUNNING,
+        )
+
+    fun reset(durationMillis: Long): CountdownState =
+        CountdownState(durationMillis = durationMillis.coerceAtLeast(0))
+
+    fun remaining(state: CountdownState, nowMillis: Long): Long =
+        when (state.status) {
+            CountdownState.Status.IDLE -> state.durationMillis
+            CountdownState.Status.RUNNING ->
+                state.endAtMillis?.minus(nowMillis)?.coerceAtLeast(0) ?: state.durationMillis
+            CountdownState.Status.PAUSED -> state.remainingWhenPausedMillis ?: state.durationMillis
+            CountdownState.Status.FINISHED -> 0
+        }
+
+    fun tick(state: CountdownState, nowMillis: Long): CountdownState =
+        if (state.status == CountdownState.Status.RUNNING && remaining(state, nowMillis) == 0L) {
+            state.copy(
+                endAtMillis = null,
+                remainingWhenPausedMillis = 0,
+                status = CountdownState.Status.FINISHED,
+            )
+        } else {
+            state
+        }
+
+    fun pause(state: CountdownState, nowMillis: Long): CountdownState =
+        if (state.status == CountdownState.Status.RUNNING) {
+            state.copy(
+                endAtMillis = null,
+                remainingWhenPausedMillis = remaining(state, nowMillis),
+                status = CountdownState.Status.PAUSED,
+            )
+        } else {
+            state
+        }
+
+    fun resume(state: CountdownState, nowMillis: Long): CountdownState =
+        if (state.status == CountdownState.Status.PAUSED) {
+            val remaining = state.remainingWhenPausedMillis ?: state.durationMillis
+            state.copy(
+                endAtMillis = nowMillis + remaining,
+                remainingWhenPausedMillis = null,
+                status = CountdownState.Status.RUNNING,
+            )
+        } else {
+            state
+        }
+}

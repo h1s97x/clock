@@ -36,4 +36,6 @@ dependencies {
     implementation(libs.bundles.lifecycle)
     implementation(libs.bundles.room)
     implementation(libs.zenkit.common)
+
+    testImplementation(kotlin("test-junit"))
 }

@@ -5,15 +5,15 @@
 - [x] 明确 Android 原生技术路线
 - [x] 建立单模块 Android app 骨架
 - [x] 增加决策、执行与共享边界文档
-- [ ] 等待 `zenkit-common` 仓库创建并发布首个版本
-- [ ] 等待 `zenkit-infra` 仓库创建并接入流水线模板
+- [x] 等待 `zenkit-common` 仓库创建并发布首个版本
+- [x] 等待 `zenkit-infra` 仓库创建并接入流水线模板
 
 ## P1 — Core time
 
-- [ ] `domain/time`：时间格式化、IANA 时区、日期边界
-- [ ] `domain/timer`：deadline 反推倒计时
-- [ ] `domain/stopwatch`：基于 `SystemClock.elapsedRealtime()`
-- [ ] 纯 Kotlin 单元测试
+- [x] `domain/time`：IANA 时区、相对时差、DST 边界
+- [x] `domain/timer`：deadline 反推倒计时、暂停/恢复
+- [x] `domain/stopwatch`：单调时间、暂停/恢复、分段
+- [x] 纯 Kotlin 单元测试
 
 ## P2 — Design system & shell
 

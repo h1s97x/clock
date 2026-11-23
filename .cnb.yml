@@ -1,0 +1,22 @@
+main:
+  push:
+    - name: clock-skeleton-check
+      docker:
+        image: ubuntu:24.04
+      stages:
+        - name: verify-scaffold
+          script: |
+            test -f settings.gradle.kts
+            test -f app/build.gradle.kts
+            test -f docs/DECISION.md
+            echo "ZenKit Clock skeleton OK. Android SDK build will be enabled after zenkit-infra is available."
+  pull_request:
+    - name: clock-pr-skeleton-check
+      docker:
+        image: ubuntu:24.04
+      stages:
+        - name: verify-scaffold
+          script: |
+            test -f settings.gradle.kts
+            test -f app/build.gradle.kts
+            echo "ZenKit Clock PR skeleton OK."

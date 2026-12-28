@@ -9,6 +9,12 @@ data class StopwatchState(
     enum class Status { IDLE, RUNNING, PAUSED }
 }
 
+data class LapRecord(
+    val index: Int,
+    val lapMillis: Long,
+    val totalMillis: Long,
+)
+
 object Stopwatch {
     fun start(state: StopwatchState, elapsedRealtimeMillis: Long): StopwatchState =
         if (state.status == StopwatchState.Status.RUNNING) {
@@ -57,4 +63,14 @@ object Stopwatch {
         }
 
     fun reset(): StopwatchState = StopwatchState()
+
+    /** Converts cumulative lap timestamps into per-lap split records. */
+    fun laps(state: StopwatchState): List<LapRecord> {
+        var previousEnd = 0L
+        return state.lapEndMillis.mapIndexed { index, end ->
+            val lapMillis = (end - previousEnd).coerceAtLeast(0)
+            previousEnd = end
+            LapRecord(index = index + 1, lapMillis = lapMillis, totalMillis = end)
+        }
+    }
 }

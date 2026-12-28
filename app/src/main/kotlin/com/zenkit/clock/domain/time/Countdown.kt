@@ -9,6 +9,11 @@ data class CountdownState(
     enum class Status { IDLE, RUNNING, PAUSED, FINISHED }
 }
 
+data class CountdownTimer(
+    val id: Long,
+    val state: CountdownState,
+)
+
 object Countdown {
     fun start(durationMillis: Long, nowMillis: Long): CountdownState =
         CountdownState(

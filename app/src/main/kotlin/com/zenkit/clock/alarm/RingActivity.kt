@@ -20,6 +20,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,20 +38,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.clock.ClockApplication
@@ -53,11 +70,13 @@ import com.zenkit.clock.domain.time.RingAlert
 import com.zenkit.clock.domain.time.RingVolume
 import com.zenkit.clock.domain.time.TimeFormat
 import com.zenkit.clock.domain.time.VibrateMode
+import com.zenkit.clock.ui.ClockMotion
 import com.zenkit.clock.ui.PrimaryActionButton
 import com.zenkit.clock.ui.SecondaryActionButton
 import com.zenkit.clock.ui.ZenCard
 import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.mutedContentColor
+import com.zenkit.clock.ui.theme.ClockDesign
 import com.zenkit.clock.ui.theme.ClockTheme
 import java.time.LocalDate
 
@@ -288,18 +307,64 @@ fun RingScreen(
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = ClockDesign.palette
     val today = LocalDate.now()
     val label = alert.label.ifBlank { stringResource(R.string.alarm_ring_label_default) }
     val dateText = "${TimeFormat.formatShortDate(today)} ${TimeFormat.weekdayShort(today.dayOfWeek)}"
+
+    // One-shot entrance: header fades, the big time pops in, the action sheet rises from the bottom.
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val headerAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(ClockMotion.SLOW_MS),
+        label = "ring-header-alpha",
+    )
+    val timeAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(360, delayMillis = 60),
+        label = "ring-time-alpha",
+    )
+    val timeScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.84f,
+        animationSpec = ClockMotion.spatialSpring(dampingRatio = 0.62f, stiffness = 250f),
+        label = "ring-time-scale",
+    )
+    val sheetAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(ClockMotion.SLOW_MS, delayMillis = 160),
+        label = "ring-sheet-alpha",
+    )
+    val sheetOffset by animateDpAsState(
+        targetValue = if (entered) 0.dp else 64.dp,
+        animationSpec = ClockMotion.spatialSpring(dampingRatio = 0.82f, stiffness = 300f),
+        label = "ring-sheet-offset",
+    )
+
+    // Slow breathing rings behind the time so the screen feels "alive" while ringing.
+    val infinite = rememberInfiniteTransition(label = "ring-pulse")
+    val ringProgress = infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        label = "ring-pulse-value",
+    )
+    val glowAlpha = infinite.animateFloat(
+        initialValue = 0.10f,
+        targetValue = 0.22f,
+        animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "ring-glow-value",
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        colors.primary.copy(alpha = 0.22f),
-                        colors.background,
-                        colors.background,
+                        colors.primary.copy(alpha = if (palette.isDark) 0.30f else 0.22f),
+                        palette.backgroundTop,
+                        palette.backgroundBottom,
                     ),
                 ),
             ),
@@ -313,38 +378,76 @@ fun RingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(44.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = dateText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = mutedContentColor(),
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = TimeFormat.formatTime(alert.hour, alert.minute),
-                style = clockDigitsStyle(88, FontWeight.W200),
-                color = colors.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-            )
-            if (alert.snoozeEnabled && alert.snoozeRemaining > 0) {
-                Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier.graphicsLayer { alpha = headerAlpha },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
-                    text = stringResource(R.string.alarm_ring_snooze_remaining, alert.snoozeRemaining),
+                    text = label,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = dateText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = mutedContentColor(),
                 )
             }
-            Spacer(Modifier.weight(1.15f))
-            ZenCard {
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier.size(320.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val c = center
+                    val base = size.minDimension * 0.5f
+                    val glow = glowAlpha.value
+                    val p = ringProgress.value
+                    drawCircle(color = colors.primary.copy(alpha = glow * 0.55f), radius = base * 0.86f, center = c)
+                    // Two expanding rings, half a cycle apart.
+                    for (phase in 0..1) {
+                        val t = (p + phase * 0.5f) % 1f
+                        drawCircle(
+                            color = colors.primary.copy(alpha = (1f - t) * 0.26f),
+                            radius = base * (0.62f + 0.36f * t),
+                            center = c,
+                            style = Stroke(width = 1.5.dp.toPx()),
+                        )
+                    }
+                }
+                Text(
+                    text = TimeFormat.formatTime(alert.hour, alert.minute),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = timeAlpha
+                        scaleX = timeScale
+                        scaleY = timeScale
+                    },
+                    style = clockDigitsStyle(88, FontWeight.W200),
+                    color = colors.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+            if (alert.snoozeEnabled && alert.snoozeRemaining > 0) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.alarm_ring_snooze_remaining, alert.snoozeRemaining),
+                    modifier = Modifier.graphicsLayer { alpha = timeAlpha },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = mutedContentColor(),
+                )
+            }
+            Spacer(Modifier.weight(1.1f))
+            ZenCard(
+                modifier = Modifier
+                    .offset { IntOffset(0, sheetOffset.roundToPx()) }
+                    .graphicsLayer { alpha = sheetAlpha },
+                containerColor = palette.card,
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

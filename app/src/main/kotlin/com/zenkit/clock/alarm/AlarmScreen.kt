@@ -6,8 +6,22 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +45,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,13 +64,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.clock.BuildConfig
@@ -70,21 +85,35 @@ import com.zenkit.clock.domain.time.VibrateMode
 import com.zenkit.clock.navigation.LocalClockNavHidden
 import com.zenkit.clock.ui.ActionIcon
 import com.zenkit.clock.ui.ActionIconType
+import com.zenkit.clock.ui.AnimatedExpand
 import com.zenkit.clock.ui.ChoiceDialog
 import com.zenkit.clock.ui.ChoiceOption
 import com.zenkit.clock.ui.ClockFab
+import com.zenkit.clock.ui.ClockHaptic
+import com.zenkit.clock.ui.ClockMotion
 import com.zenkit.clock.ui.ClockSwitch
+import com.zenkit.clock.ui.EmptyState
 import com.zenkit.clock.ui.InfoDialog
+import com.zenkit.clock.ui.NavIconType
+import com.zenkit.clock.ui.NavTabIcon
 import com.zenkit.clock.ui.PageHeader
 import com.zenkit.clock.ui.PrimaryActionButton
+import com.zenkit.clock.ui.RowDivider
+import com.zenkit.clock.ui.ScreenTitle
 import com.zenkit.clock.ui.SettingsRow
 import com.zenkit.clock.ui.WheelPicker
 import com.zenkit.clock.ui.ZenCard
+import com.zenkit.clock.ui.clickableWithFeedback
 import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.mutedContentColor
+import com.zenkit.clock.ui.rememberClockHaptics
+import com.zenkit.clock.ui.rememberPressedScale
 import com.zenkit.clock.ui.rememberWallClockMillis
 import com.zenkit.clock.ui.theme.ClockCardShape
+import com.zenkit.clock.ui.theme.ClockDesign
+import com.zenkit.clock.ui.theme.ClockLargeShape
 import com.zenkit.clock.ui.theme.ClockPillShape
+import com.zenkit.clock.ui.theme.ClockSmallShape
 import java.time.DayOfWeek
 import java.time.ZoneId
 
@@ -93,6 +122,13 @@ private enum class RepeatMode { ONCE, WORKDAYS, EVERYDAY, CUSTOM }
 private enum class AlarmDialog { RINGTONE, VIBRATE, SNOOZE_INTERVAL, SNOOZE_COUNT }
 
 private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, ABOUT, PRIVACY }
+
+private sealed interface AlarmPage {
+    data object List : AlarmPage
+    data object Create : AlarmPage
+    data class Edit(val id: Long) : AlarmPage
+    data object Settings : AlarmPage
+}
 
 private const val SNOOZE_INTERVAL_OPTIONS = "5,10,15,30"
 private const val SNOOZE_COUNT_OPTIONS = "1,2,3,5"
@@ -122,62 +158,60 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
 
     // Detail pages (edit / settings) hide the floating tab bar and manage their own bottom spacing.
     val navHidden = LocalClockNavHidden.current
-    val detailVisible = showSettings || creating || editingAlarm != null
+    val page: AlarmPage = when {
+        showSettings -> AlarmPage.Settings
+        creating -> AlarmPage.Create
+        editingAlarm != null -> AlarmPage.Edit(editingAlarm.id)
+        else -> AlarmPage.List
+    }
+    val detailVisible = page != AlarmPage.List
     SideEffect { navHidden.value = detailVisible }
     DisposableEffect(Unit) {
         onDispose { navHidden.value = false }
     }
 
-    when {
-        showSettings -> {
-            BackHandler { showSettings = false }
-            AlarmSettingsPage(
-                settings = settings,
-                onUpdate = { viewModel.updateSettings(it) },
-                onBack = { showSettings = false },
-            )
-        }
-
-        creating -> {
-            BackHandler { creating = false }
-            val template = remember { viewModel.newAlarmTemplate() }
-            AlarmEditPage(
-                initial = template,
-                isNew = true,
-                settings = settings,
-                onBack = { creating = false },
-                onSave = { alarm ->
-                    viewModel.saveAlarm(alarm)
-                    if (alarm.enabled) ensureNotificationPermission()
-                    creating = false
-                },
-                onDelete = null,
-            )
-        }
-
-        editingAlarm != null -> {
-            key(editingAlarm.id) {
-                BackHandler { editingId = null }
-                AlarmEditPage(
-                    initial = editingAlarm,
-                    isNew = false,
-                    settings = settings,
-                    onBack = { editingId = null },
-                    onSave = { alarm ->
-                        viewModel.saveAlarm(alarm)
-                        if (alarm.enabled) ensureNotificationPermission()
-                        editingId = null
-                    },
-                    onDelete = {
-                        viewModel.delete(editingAlarm)
-                        editingId = null
-                    },
-                )
+    AnimatedContent(
+        targetState = page,
+        contentKey = { p ->
+            when (p) {
+                AlarmPage.List -> "list"
+                AlarmPage.Create -> "create"
+                is AlarmPage.Edit -> "edit-${p.id}"
+                AlarmPage.Settings -> "settings"
             }
-        }
-
-        else -> {
-            AlarmListPage(
+        },
+        transitionSpec = {
+            val enteringDetail = targetState != AlarmPage.List
+            if (enteringDetail) {
+                (
+                    slideInHorizontally(
+                        animationSpec = tween(ClockMotion.SLOW_MS, easing = FastOutSlowInEasing),
+                        initialOffsetX = { it / 4 },
+                    ) + fadeIn(tween(260, delayMillis = 50))
+                    ) togetherWith (
+                    slideOutHorizontally(
+                        animationSpec = tween(ClockMotion.MEDIUM_MS, easing = FastOutSlowInEasing),
+                        targetOffsetX = { -it / 12 },
+                    ) + fadeOut(tween(180))
+                    )
+            } else {
+                (
+                    slideInHorizontally(
+                        animationSpec = tween(ClockMotion.SLOW_MS, easing = FastOutSlowInEasing),
+                        initialOffsetX = { -it / 12 },
+                    ) + fadeIn(tween(240, delayMillis = 60))
+                    ) togetherWith (
+                    slideOutHorizontally(
+                        animationSpec = tween(ClockMotion.MEDIUM_MS, easing = FastOutSlowInEasing),
+                        targetOffsetX = { it / 4 },
+                    ) + fadeOut(tween(180))
+                    )
+            }
+        },
+        label = "alarm-page",
+    ) { target ->
+        when (target) {
+            AlarmPage.List -> AlarmListPage(
                 alarms = alarms,
                 nowMillis = now,
                 nextTrigger = viewModel.nextTriggerAmongEnabled(now),
@@ -189,6 +223,56 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                 onAdd = { creating = true },
                 onOpenSettings = { showSettings = true },
             )
+
+            AlarmPage.Create -> {
+                BackHandler { creating = false }
+                val template = remember { viewModel.newAlarmTemplate() }
+                AlarmEditPage(
+                    initial = template,
+                    isNew = true,
+                    settings = settings,
+                    onBack = { creating = false },
+                    onSave = { alarm ->
+                        viewModel.saveAlarm(alarm)
+                        if (alarm.enabled) ensureNotificationPermission()
+                        creating = false
+                    },
+                    onDelete = null,
+                )
+            }
+
+            is AlarmPage.Edit -> {
+                val alarm = alarms.firstOrNull { it.id == target.id }
+                if (alarm != null) {
+                    key(alarm.id) {
+                        BackHandler { editingId = null }
+                        AlarmEditPage(
+                            initial = alarm,
+                            isNew = false,
+                            settings = settings,
+                            onBack = { editingId = null },
+                            onSave = { saved ->
+                                viewModel.saveAlarm(saved)
+                                if (saved.enabled) ensureNotificationPermission()
+                                editingId = null
+                            },
+                            onDelete = {
+                                viewModel.delete(alarm)
+                                editingId = null
+                            },
+                        )
+                    }
+                }
+            }
+
+            AlarmPage.Settings -> {
+                BackHandler { showSettings = false }
+                AlarmSettingsPage(
+                    settings = settings,
+                    onUpdate = { viewModel.updateSettings(it) },
+                    onBack = { showSettings = false },
+                )
+            }
         }
     }
 }
@@ -203,6 +287,19 @@ private fun AlarmListPage(
     onAdd: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val settingsInteraction = remember { MutableInteractionSource() }
+    val settingsScale = rememberPressedScale(settingsInteraction, pressedScale = 0.86f)
+    val haptics = rememberClockHaptics()
+    val nextText = if (nextTrigger != null) {
+        stringResource(
+            R.string.alarm_distance_until,
+            TimeFormat.formatDistanceToAlarm(nextTrigger - nowMillis),
+        )
+    } else {
+        stringResource(R.string.alarm_none_upcoming)
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
@@ -212,31 +309,31 @@ private fun AlarmListPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.alarm_title),
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
+                    ScreenTitle(text = stringResource(R.string.alarm_title))
                     Spacer(Modifier.height(4.dp))
-                    if (nextTrigger != null) {
+                    AnimatedContent(
+                        targetState = nextText,
+                        transitionSpec = { fadeIn(tween(ClockMotion.MEDIUM_MS)) togetherWith fadeOut(tween(140)) },
+                        label = "alarm-next-text",
+                    ) { text ->
                         Text(
-                            text = stringResource(
-                                R.string.alarm_distance_until,
-                                TimeFormat.formatDistanceToAlarm(nextTrigger - nowMillis),
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = mutedContentColor(),
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.alarm_none_upcoming),
+                            text = text,
                             style = MaterialTheme.typography.bodyMedium,
                             color = mutedContentColor(),
                         )
                     }
                 }
-                IconButton(onClick = onOpenSettings) {
+                IconButton(
+                    onClick = {
+                        haptics(ClockHaptic.CLICK)
+                        onOpenSettings()
+                    },
+                    interactionSource = settingsInteraction,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = settingsScale
+                        scaleY = settingsScale
+                    },
+                ) {
                     ActionIcon(type = ActionIconType.SETTINGS, modifier = Modifier.size(24.dp))
                 }
             }
@@ -250,18 +347,17 @@ private fun AlarmListPage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
-                        text = stringResource(R.string.alarm_empty_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.alarm_empty_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = mutedContentColor(),
-                        textAlign = TextAlign.Center,
+                    EmptyState(
+                        icon = {
+                            NavTabIcon(
+                                type = NavIconType.ALARM,
+                                modifier = Modifier.size(32.dp),
+                                tint = colors.primary,
+                            )
+                        },
+                        title = stringResource(R.string.alarm_empty_title),
+                        subtitle = stringResource(R.string.alarm_empty_subtitle),
+                        modifier = Modifier.padding(bottom = 60.dp),
                     )
                 }
             } else {
@@ -283,6 +379,7 @@ private fun AlarmListPage(
                             },
                             onToggle = { enabled -> onToggle(alarm, enabled) },
                             onEdit = { onEdit(alarm) },
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
@@ -307,13 +404,37 @@ private fun AlarmCard(
     nextTrigger: Long?,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val muted = mutedContentColor()
+    val interaction = remember { MutableInteractionSource() }
+    val timeColor by animateColorAsState(
+        targetValue = if (alarm.enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
+        animationSpec = tween(ClockMotion.MEDIUM_MS),
+        label = "alarm-time",
+    )
+    val summaryColor by animateColorAsState(
+        targetValue = if (alarm.enabled) colors.onSurface.copy(alpha = 0.72f) else muted,
+        animationSpec = tween(ClockMotion.MEDIUM_MS),
+        label = "alarm-summary",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (alarm.enabled) colors.onSurface.copy(alpha = 0.86f) else muted,
+        animationSpec = tween(ClockMotion.MEDIUM_MS),
+        label = "alarm-label",
+    )
+
     ZenCard(
-        modifier = Modifier
+        modifier = modifier
             .clip(ClockCardShape)
-            .clickable(onClick = onEdit),
+            .clickableWithFeedback(
+                interactionSource = interaction,
+                pressedScale = 0.985f,
+                haptic = ClockHaptic.TICK,
+                role = Role.Button,
+                onClick = onEdit,
+            ),
     ) {
         Row(
             modifier = Modifier
@@ -325,7 +446,7 @@ private fun AlarmCard(
                 Text(
                     text = TimeFormat.formatTime(alarm.hour, alarm.minute),
                     style = clockDigitsStyle(46, FontWeight.W300),
-                    color = if (alarm.enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
+                    color = timeColor,
                     maxLines = 1,
                 )
                 Spacer(Modifier.height(2.dp))
@@ -339,28 +460,34 @@ private fun AlarmCard(
                 Text(
                     text = summary,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (alarm.enabled) colors.onSurface.copy(alpha = 0.72f) else muted,
+                    color = summaryColor,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 if (alarm.label.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = alarm.label,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (alarm.enabled) colors.onSurface.copy(alpha = 0.86f) else muted,
+                        color = labelColor,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
-                if (alarm.enabled && nextTrigger != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = nextAlarmTriggerText(nextTrigger, nowMillis),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.primary,
-                        maxLines = 1,
-                    )
+                AnimatedVisibility(
+                    visible = alarm.enabled && nextTrigger != null,
+                    enter = expandVertically(tween(ClockMotion.MEDIUM_MS)) + fadeIn(tween(200, delayMillis = 60)),
+                    exit = shrinkVertically(tween(160)) + fadeOut(tween(100)),
+                ) {
+                    if (nextTrigger != null) {
+                        Text(
+                            text = nextAlarmTriggerText(nextTrigger, nowMillis),
+                            modifier = Modifier.padding(top = 4.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.primary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -380,6 +507,7 @@ private fun AlarmEditPage(
     onDelete: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = ClockDesign.palette
     var hour by rememberSaveable { mutableIntStateOf(initial.hour.coerceIn(0, 23)) }
     var minute by rememberSaveable { mutableIntStateOf(initial.minute.coerceIn(0, 59)) }
     var label by rememberSaveable { mutableStateOf(initial.label) }
@@ -430,6 +558,17 @@ private fun AlarmEditPage(
     }
 
     val weekdays = stringArrayResource(R.array.alarm_weekday_short)
+    val haptics = rememberClockHaptics()
+    val deleteInteraction = remember { MutableInteractionSource() }
+    val deleteScale = rememberPressedScale(deleteInteraction, pressedScale = 0.86f)
+    val previewText = if (previewNext != null) {
+        stringResource(
+            R.string.alarm_distance_until,
+            TimeFormat.formatDistanceToAlarm(previewNext - now),
+        )
+    } else {
+        stringResource(R.string.alarm_none_upcoming)
+    }
 
     Column(
         modifier = Modifier
@@ -443,7 +582,17 @@ private fun AlarmEditPage(
             modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 6.dp),
             trailing = {
                 if (onDelete != null) {
-                    IconButton(onClick = { confirmDelete = true }) {
+                    IconButton(
+                        onClick = {
+                            haptics(ClockHaptic.CLICK)
+                            confirmDelete = true
+                        },
+                        interactionSource = deleteInteraction,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = deleteScale
+                            scaleY = deleteScale
+                        },
+                    ) {
                         ActionIcon(type = ActionIconType.DELETE, modifier = Modifier.size(22.dp))
                     }
                 }
@@ -486,18 +635,17 @@ private fun AlarmEditPage(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = if (previewNext != null) {
-                            stringResource(
-                                R.string.alarm_distance_until,
-                                TimeFormat.formatDistanceToAlarm(previewNext - now),
-                            )
-                        } else {
-                            stringResource(R.string.alarm_none_upcoming)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = mutedContentColor(),
-                    )
+                    AnimatedContent(
+                        targetState = previewText,
+                        transitionSpec = { fadeIn(tween(ClockMotion.MEDIUM_MS)) togetherWith fadeOut(tween(140)) },
+                        label = "alarm-preview-text",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mutedContentColor(),
+                        )
+                    }
                 }
             }
 
@@ -541,30 +689,54 @@ private fun AlarmEditPage(
                             )
                         }
 
-                        if (mode == RepeatMode.CUSTOM) {
-                            Spacer(Modifier.height(14.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                DayOfWeek.entries.forEachIndexed { index, day ->
-                                    val selected = day in customDays
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (selected) colors.primary else colors.surfaceVariant,
-                                            )
-                                            .clickable { customMask = customMask xor (1 shl index) },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = weekdays.getOrElse(index) { "" },
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (selected) colors.onPrimary else colors.onSurface.copy(alpha = 0.72f),
+                        AnimatedExpand(visible = mode == RepeatMode.CUSTOM) {
+                            Column {
+                                Spacer(Modifier.height(14.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    DayOfWeek.entries.forEachIndexed { index, day ->
+                                        val selected = day in customDays
+                                        val selectedColor by animateColorAsState(
+                                            targetValue = if (selected) colors.primary else colors.surfaceVariant,
+                                            animationSpec = tween(200),
+                                            label = "day-bg",
                                         )
+                                        val dayScale by animateFloatAsState(
+                                            targetValue = if (selected) 1.06f else 1f,
+                                            animationSpec = ClockMotion.bouncySpring,
+                                            label = "day-scale",
+                                        )
+                                        val dayInteraction = remember(index) { MutableInteractionSource() }
+                                        val pressScale = rememberPressedScale(dayInteraction, pressedScale = 0.86f)
+                                        Box(
+                                            modifier = Modifier
+                                                .graphicsLayer {
+                                                    scaleX = dayScale * pressScale
+                                                    scaleY = dayScale * pressScale
+                                                }
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(selectedColor)
+                                                .clickable(
+                                                    interactionSource = dayInteraction,
+                                                    indication = ripple(color = colors.primary.copy(alpha = 0.25f)),
+                                                    role = Role.Checkbox,
+                                                    onClick = {
+                                                        haptics(ClockHaptic.TICK)
+                                                        customMask = customMask xor (1 shl index)
+                                                    },
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = weekdays.getOrElse(index) { "" },
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (selected) colors.onPrimary else colors.onSurface.copy(alpha = 0.72f),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -581,24 +753,33 @@ private fun AlarmEditPage(
                         } else {
                             baseSummary
                         }
-                        Text(
-                            text = summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = mutedContentColor(),
-                        )
+                        AnimatedContent(
+                            targetState = summary,
+                            transitionSpec = { fadeIn(tween(ClockMotion.FAST_MS)) togetherWith fadeOut(tween(90)) },
+                            label = "alarm-repeat-summary",
+                        ) { text ->
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedContentColor(),
+                            )
+                        }
                     }
 
-                    if (mode != RepeatMode.ONCE) {
-                        SettingsRow(
-                            title = stringResource(R.string.alarm_setting_holiday),
-                            subtitle = stringResource(R.string.alarm_holiday_desc),
-                            trailing = {
-                                ClockSwitch(
-                                    checked = skipHolidays,
-                                    onCheckedChange = { skipHolidays = it },
-                                )
-                            },
-                        )
+                    AnimatedExpand(visible = mode != RepeatMode.ONCE) {
+                        Column {
+                            RowDivider()
+                            SettingsRow(
+                                title = stringResource(R.string.alarm_setting_holiday),
+                                subtitle = stringResource(R.string.alarm_holiday_desc),
+                                trailing = {
+                                    ClockSwitch(
+                                        checked = skipHolidays,
+                                        onCheckedChange = { skipHolidays = it },
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -614,6 +795,14 @@ private fun AlarmEditPage(
                     label = { Text(stringResource(R.string.alarm_label_hint)) },
                     placeholder = { Text(stringResource(R.string.alarm_label_placeholder)) },
                     singleLine = true,
+                    shape = ClockSmallShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outlineVariant,
+                        focusedContainerColor = palette.editorField,
+                        unfocusedContainerColor = palette.editorField,
+                        cursorColor = colors.primary,
+                    ),
                 )
             }
 
@@ -642,19 +831,21 @@ private fun AlarmEditPage(
                             )
                         },
                     )
-                    if (snoozeEnabled) {
-                        RowDivider()
-                        SettingsRow(
-                            title = stringResource(R.string.alarm_setting_snooze_interval),
-                            value = stringResource(R.string.alarm_snooze_minutes_option, snoozeInterval),
-                            onClick = { dialog = AlarmDialog.SNOOZE_INTERVAL },
-                        )
-                        RowDivider()
-                        SettingsRow(
-                            title = stringResource(R.string.alarm_setting_snooze_count),
-                            value = stringResource(R.string.alarm_snooze_times_option, snoozeCount),
-                            onClick = { dialog = AlarmDialog.SNOOZE_COUNT },
-                        )
+                    AnimatedExpand(visible = snoozeEnabled) {
+                        Column {
+                            RowDivider()
+                            SettingsRow(
+                                title = stringResource(R.string.alarm_setting_snooze_interval),
+                                value = stringResource(R.string.alarm_snooze_minutes_option, snoozeInterval),
+                                onClick = { dialog = AlarmDialog.SNOOZE_INTERVAL },
+                            )
+                            RowDivider()
+                            SettingsRow(
+                                title = stringResource(R.string.alarm_setting_snooze_count),
+                                value = stringResource(R.string.alarm_snooze_times_option, snoozeCount),
+                                onClick = { dialog = AlarmDialog.SNOOZE_COUNT },
+                            )
+                        }
                     }
                 }
             }
@@ -754,10 +945,22 @@ private fun AlarmEditPage(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            containerColor = colors.surface,
-            shape = ClockCardShape,
-            title = { Text(text = stringResource(R.string.alarm_delete_title), fontWeight = FontWeight.SemiBold) },
-            text = { Text(text = stringResource(R.string.alarm_delete_message)) },
+            containerColor = palette.card,
+            shape = ClockLargeShape,
+            title = {
+                Text(
+                    text = stringResource(R.string.alarm_delete_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.alarm_delete_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    lineHeight = 22.sp,
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -784,11 +987,36 @@ private fun RepeatChip(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressedScale(interaction, pressedScale = 0.93f)
+    val haptics = rememberClockHaptics()
+    val container by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.surfaceVariant,
+        animationSpec = tween(200),
+        label = "chip-bg",
+    )
+    val content by animateColorAsState(
+        targetValue = if (selected) colors.onPrimary else colors.onSurface.copy(alpha = 0.86f),
+        animationSpec = tween(200),
+        label = "chip-fg",
+    )
     Box(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(ClockPillShape)
-            .background(if (selected) colors.primary else colors.surfaceVariant)
-            .clickable(onClick = onClick)
+            .background(container)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                role = Role.RadioButton,
+                onClick = {
+                    haptics(ClockHaptic.TICK)
+                    onClick()
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -796,21 +1024,10 @@ private fun RepeatChip(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) colors.onPrimary else colors.onSurface.copy(alpha = 0.86f),
+            color = content,
             maxLines = 1,
         )
     }
-}
-
-@Composable
-private fun RowDivider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp)
-            .height(1.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant),
-    )
 }
 
 @Composable
@@ -860,7 +1077,6 @@ private fun AlarmSettingsPage(
     onUpdate: (ClockSettings) -> Unit,
     onBack: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -874,10 +1090,10 @@ private fun AlarmSettingsPage(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
+            item(key = "section-alarm") {
                 SectionLabel(stringResource(R.string.settings_section_alarm))
             }
-            item {
+            item(key = "card-alarm") {
                 ZenCard {
                     Column {
                         SettingsRow(
@@ -923,13 +1139,13 @@ private fun AlarmSettingsPage(
                     }
                 }
             }
-            item {
+            item(key = "section-other") {
                 SectionLabel(
                     text = stringResource(R.string.settings_section_other),
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
-            item {
+            item(key = "card-other") {
                 ZenCard {
                     Column {
                         SettingsRow(
@@ -1017,6 +1233,7 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         text = text,
         modifier = modifier.padding(start = 6.dp, top = 2.dp),
         style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
         color = mutedContentColor(),
     )
 }

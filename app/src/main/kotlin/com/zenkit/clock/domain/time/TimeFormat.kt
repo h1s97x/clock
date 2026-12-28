@@ -99,4 +99,48 @@ object TimeFormat {
         val minutes = totalMinutes.coerceAtLeast(0)
         return DurationParts(hours = minutes / 60, minutes = minutes % 60, seconds = 0)
     }
+
+    /**
+     * Human readable distance until the next alarm, rounded up to whole minutes:
+     * 「1 天 2 小时」「3 小时 20 分钟」「12 分钟」「不到 1 分钟」.
+     */
+    fun formatDistanceToAlarm(millis: Long): String {
+        val totalMillis = millis.coerceAtLeast(0)
+        val totalMinutes = (totalMillis + 59_999L) / 60_000L
+        val days = totalMinutes / (24 * 60)
+        val hours = (totalMinutes % (24 * 60)) / 60
+        val minutes = totalMinutes % 60
+        return when {
+            days > 0 -> "$days 天 $hours 小时"
+            hours > 0 -> "$hours 小时 $minutes 分钟"
+            minutes > 0 -> "$minutes 分钟"
+            else -> "不到 1 分钟"
+        }
+    }
+
+    /** Short zone caption for the world clock header, e.g. 「中国标准时间」. */
+    fun zoneDisplayTitle(zoneId: String): String = when (zoneId) {
+        "Asia/Shanghai", "Asia/Chongqing" -> "中国标准时间"
+        "Asia/Hong_Kong" -> "香港时间"
+        "Asia/Macau" -> "澳门时间"
+        "Asia/Taipei" -> "台北时间"
+        "Asia/Tokyo" -> "日本标准时间"
+        "Asia/Seoul" -> "韩国标准时间"
+        "Asia/Singapore" -> "新加坡时间"
+        "Asia/Bangkok" -> "中南半岛时间"
+        "Asia/Kolkata" -> "印度标准时间"
+        "Asia/Dubai" -> "海湾标准时间"
+        "Europe/London" -> "格林尼治标准时间"
+        "Europe/Paris" -> "中欧时间"
+        "Europe/Berlin" -> "中欧时间"
+        "Europe/Moscow" -> "莫斯科时间"
+        "America/New_York" -> "美国东部时间"
+        "America/Chicago" -> "美国中部时间"
+        "America/Denver" -> "美国山地时间"
+        "America/Los_Angeles" -> "美国太平洋时间"
+        "America/Sao_Paulo" -> "巴西利亚时间"
+        "Australia/Sydney" -> "澳大利亚东部时间"
+        "Pacific/Auckland" -> "新西兰时间"
+        else -> zoneId.substringAfterLast('/').replace('_', ' ')
+    }
 }

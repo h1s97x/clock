@@ -1,0 +1,45 @@
+package com.zenkit.clock.domain.time
+
+/** How the ringing alarm can be dismissed. */
+enum class DismissMode(val key: String) {
+    BUTTON("button"),
+    VOLUME_KEY("volume"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): DismissMode =
+            entries.firstOrNull { it.key == key } ?: BUTTON
+    }
+}
+
+data class ClockSettings(
+    /** How long the alarm keeps ringing before stopping on its own, in minutes. */
+    val ringDurationMinutes: Int = 5,
+    val dismissMode: DismissMode = DismissMode.BUTTON,
+    val defaultRingtone: AlarmRingtone = AlarmRingtone.MORNING,
+    /** Post a heads-up notification 15 minutes before an alarm rings. */
+    val upcomingNotifyEnabled: Boolean = true,
+    /** Gradually raise the alarm ringtone volume to the configured level. */
+    val fadeInEnabled: Boolean = true,
+) {
+    companion object {
+        val RING_DURATION_OPTIONS = listOf(1, 3, 5, 10)
+        const val UPCOMING_NOTIFY_LEAD_MILLIS = 15 * 60 * 1000L
+    }
+}
+
+/** A named, saved countdown preset (e.g. 刷牙 2 分钟). */
+data class TimerPreset(
+    val id: Long,
+    val name: String,
+    val durationMillis: Long,
+)
+
+object TimerPresets {
+    val DEFAULTS: List<TimerPreset> = listOf(
+        TimerPreset(id = 1, name = "刷牙", durationMillis = 2 * 60_000L),
+        TimerPreset(id = 2, name = "蒸蛋", durationMillis = 10 * 60_000L),
+        TimerPreset(id = 3, name = "面膜", durationMillis = 15 * 60_000L),
+        TimerPreset(id = 4, name = "午睡", durationMillis = 30 * 60_000L),
+    )
+}

@@ -1,19 +1,29 @@
 package com.zenkit.clock.data
 
 import com.zenkit.clock.domain.time.Alarm
+import com.zenkit.clock.domain.time.AlarmRingtone
+import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.CountdownState
 import com.zenkit.clock.domain.time.CountdownTimer
+import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.StopwatchState
+import com.zenkit.clock.domain.time.TimerPreset
+import com.zenkit.clock.domain.time.VibrateMode
 import java.time.DayOfWeek
 
 /**
  * Pure Kotlin serializer for the small persisted state snapshots.
  * Format: one record per line, fields joined by '|'. Unknown or malformed values degrade gracefully.
+ * Decoders accept previous format versions (v1 from the MVP) so upgrades keep user data.
  */
 object StateCodec {
     private const val FIELD_SEP = "|"
     private const val LIST_SEP = "\n"
     private const val VERSION = "1"
+    private const val TIMER_VERSION = "2"
+    private const val ALARM_VERSION = "2"
+    private const val PRESET_VERSION = "1"
+    private const val SETTINGS_VERSION = "1"
 
     fun encodeZoneIds(ids: List<String>): String = ids
         .map { it.trim() }
@@ -67,10 +77,12 @@ object StateCodec {
         }.getOrDefault(StopwatchState())
     }
 
+    /** v2 timer line: `2|id|label|duration|endAt|pausedRemaining|status`. */
     fun encodeTimers(timers: List<CountdownTimer>): String = timers.joinToString(LIST_SEP) { timer ->
         listOf(
-            VERSION,
+            TIMER_VERSION,
             timer.id.toString(),
+            escape(timer.label),
             timer.state.durationMillis.coerceAtLeast(0).toString(),
             timer.state.endAtMillis?.toString() ?: "",
             timer.state.remainingWhenPausedMillis?.toString() ?: "",
@@ -84,12 +96,27 @@ object StateCodec {
             if (line.isBlank()) return@mapNotNull null
             runCatching {
                 val fields = line.split(FIELD_SEP)
-                if (fields.size < 6 || fields[0] != VERSION) return@mapNotNull null
+                val version = fields.firstOrNull() ?: return@mapNotNull null
+                // v1 (MVP): `1|id|duration|endAt|pausedRemaining|status`; v2 inserts `label` after `id`.
+                val offset: Int
+                val label: String
+                when (version) {
+                    VERSION -> {
+                        offset = 1 // optional fields start at index 2
+                        label = ""
+                    }
+                    TIMER_VERSION -> {
+                        offset = 2 // optional fields start at index 3, label lives at index 2
+                        label = unescape(fields[2])
+                    }
+                    else -> return@mapNotNull null
+                }
+                if (fields.size < offset + 5) return@mapNotNull null
                 val id = fields[1].toLongOrNull() ?: return@mapNotNull null
-                val duration = fields[2].toLongOrNull()?.coerceAtLeast(0) ?: return@mapNotNull null
-                val endAt = fields[3].toLongOrNull()
-                val pausedRemaining = fields[4].toLongOrNull()?.coerceIn(0L, duration)
-                val status = CountdownState.Status.valueOf(fields[5])
+                val duration = fields[offset + 1].toLongOrNull()?.coerceAtLeast(0) ?: return@mapNotNull null
+                val endAt = fields[offset + 2].toLongOrNull()
+                val pausedRemaining = fields[offset + 3].toLongOrNull()?.coerceIn(0L, duration)
+                val status = CountdownState.Status.valueOf(fields[offset + 4])
                 val state = CountdownState(
                     durationMillis = duration,
                     endAtMillis = endAt,
@@ -119,20 +146,31 @@ object StateCodec {
                         status = CountdownState.Status.FINISHED,
                     )
                 }
-                CountdownTimer(id = id, state = normalized)
+                CountdownTimer(id = id, label = label, state = normalized)
             }.getOrNull()
         }.distinctBy { it.id }
     }
 
+    /**
+     * v2 alarm line:
+     * `2|id|hour|minute|label|mask|enabled|skipHolidays|ringtone|vibrate|snoozeEnabled|snoozeInterval|snoozeCount`
+     * v1 (MVP) lines (`1|id|hour|minute|label|mask|enabled`) are still accepted with default v2 extras.
+     */
     fun encodeAlarms(alarms: List<Alarm>): String = alarms.joinToString(LIST_SEP) { alarm ->
         listOf(
-            VERSION,
+            ALARM_VERSION,
             alarm.id.toString(),
             alarm.hour.coerceIn(0, 23).toString(),
             alarm.minute.coerceIn(0, 59).toString(),
             escape(alarm.label),
             dayMask(alarm.repeatDays).toString(),
             if (alarm.enabled) "1" else "0",
+            if (alarm.skipHolidays) "1" else "0",
+            alarm.ringtone.key,
+            alarm.vibrate.key,
+            if (alarm.snoozeEnabled) "1" else "0",
+            alarm.snoozeIntervalMinutes.coerceIn(1, 30).toString(),
+            alarm.snoozeMaxCount.coerceIn(1, 10).toString(),
         ).joinToString(FIELD_SEP)
     }
 
@@ -142,23 +180,96 @@ object StateCodec {
             if (line.isBlank()) return@mapNotNull null
             runCatching {
                 val fields = line.split(FIELD_SEP)
-                if (fields.size < 7 || fields[0] != VERSION) return@mapNotNull null
+                val version = fields.firstOrNull()
+                if (fields.size < 7 || (version != VERSION && version != ALARM_VERSION)) {
+                    return@mapNotNull null
+                }
                 val id = fields[1].toLongOrNull() ?: return@mapNotNull null
                 val hour = fields[2].toIntOrNull()?.coerceIn(0, 23) ?: return@mapNotNull null
                 val minute = fields[3].toIntOrNull()?.coerceIn(0, 59) ?: return@mapNotNull null
                 val label = unescape(fields[4])
                 val mask = fields[5].toIntOrNull() ?: 0
                 val enabled = fields[6] == "1"
-                Alarm(
-                    id = id,
-                    hour = hour,
-                    minute = minute,
-                    label = label,
-                    repeatDays = daysFromMask(mask),
-                    enabled = enabled,
-                )
+                if (version == ALARM_VERSION && fields.size >= 13) {
+                    Alarm(
+                        id = id,
+                        hour = hour,
+                        minute = minute,
+                        label = label,
+                        repeatDays = daysFromMask(mask),
+                        enabled = enabled,
+                        skipHolidays = fields[7] == "1",
+                        ringtone = AlarmRingtone.fromKey(fields[8]),
+                        vibrate = VibrateMode.fromKey(fields[9]),
+                        snoozeEnabled = fields[10] == "1",
+                        snoozeIntervalMinutes = fields[11].toIntOrNull()?.coerceIn(1, 30) ?: 5,
+                        snoozeMaxCount = fields[12].toIntOrNull()?.coerceIn(1, 10) ?: 3,
+                    )
+                } else {
+                    Alarm(
+                        id = id,
+                        hour = hour,
+                        minute = minute,
+                        label = label,
+                        repeatDays = daysFromMask(mask),
+                        enabled = enabled,
+                    )
+                }
             }.getOrNull()
         }.distinctBy { it.id }
+    }
+
+    /** Timer preset line: `1|id|name|durationMillis`. */
+    fun encodePresets(presets: List<TimerPreset>): String = presets.joinToString(LIST_SEP) { preset ->
+        listOf(
+            PRESET_VERSION,
+            preset.id.toString(),
+            escape(preset.name),
+            preset.durationMillis.coerceAtLeast(0).toString(),
+        ).joinToString(FIELD_SEP)
+    }
+
+    fun decodePresets(raw: String?): List<TimerPreset> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(LIST_SEP).mapNotNull { line ->
+            if (line.isBlank()) return@mapNotNull null
+            runCatching {
+                val fields = line.split(FIELD_SEP)
+                if (fields.size < 4 || fields[0] != PRESET_VERSION) return@mapNotNull null
+                val id = fields[1].toLongOrNull() ?: return@mapNotNull null
+                val name = unescape(fields[2]).trim()
+                if (name.isEmpty()) return@mapNotNull null
+                val duration = fields[3].toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                TimerPreset(id = id, name = name, durationMillis = duration)
+            }.getOrNull()
+        }.distinctBy { it.id }
+    }
+
+    /** Settings line: `1|ringDurationMinutes|dismissKey|defaultRingtoneKey|upcomingNotify|fadeIn`. */
+    fun encodeSettings(settings: ClockSettings): String = listOf(
+        SETTINGS_VERSION,
+        settings.ringDurationMinutes.toString(),
+        settings.dismissMode.key,
+        settings.defaultRingtone.key,
+        if (settings.upcomingNotifyEnabled) "1" else "0",
+        if (settings.fadeInEnabled) "1" else "0",
+    ).joinToString(FIELD_SEP)
+
+    fun decodeSettings(raw: String?): ClockSettings {
+        if (raw.isNullOrBlank()) return ClockSettings()
+        return runCatching {
+            val fields = raw.split(FIELD_SEP)
+            if (fields.size < 6 || fields[0] != SETTINGS_VERSION) return ClockSettings()
+            ClockSettings(
+                ringDurationMinutes = fields[1].toIntOrNull()
+                    ?.takeIf { it in ClockSettings.RING_DURATION_OPTIONS }
+                    ?: ClockSettings().ringDurationMinutes,
+                dismissMode = DismissMode.fromKey(fields[2]),
+                defaultRingtone = AlarmRingtone.fromKey(fields[3]),
+                upcomingNotifyEnabled = fields[4] == "1",
+                fadeInEnabled = fields[5] == "1",
+            )
+        }.getOrDefault(ClockSettings())
     }
 
     private fun dayMask(days: Set<DayOfWeek>): Int =

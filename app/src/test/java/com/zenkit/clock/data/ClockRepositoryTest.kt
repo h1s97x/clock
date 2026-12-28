@@ -47,7 +47,7 @@ class ClockRepositoryTest {
             ),
         )
         repository.saveTimers(
-            listOf(CountdownTimer(7, CountdownState(5_000, endAtMillis = 99_000, status = CountdownState.Status.RUNNING))),
+            listOf(CountdownTimer(7, state = CountdownState(5_000, endAtMillis = 99_000, status = CountdownState.Status.RUNNING))),
         )
         repository.saveAlarms(listOf(Alarm(id = 3, hour = 6, minute = 15, label = "晨跑", enabled = true)))
 

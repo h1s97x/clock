@@ -54,10 +54,10 @@ class StateCodecTest {
     @Test
     fun `timers round trip all statuses`() {
         val timers = listOf(
-            CountdownTimer(1, CountdownState(10_000, endAtMillis = 20_000, status = CountdownState.Status.RUNNING)),
-            CountdownTimer(2, CountdownState(60_000, remainingWhenPausedMillis = 30_000, status = CountdownState.Status.PAUSED)),
-            CountdownTimer(3, CountdownState(5_000, status = CountdownState.Status.IDLE)),
-            CountdownTimer(4, CountdownState(5_000, remainingWhenPausedMillis = 0, status = CountdownState.Status.FINISHED)),
+            CountdownTimer(1, state = CountdownState(10_000, endAtMillis = 20_000, status = CountdownState.Status.RUNNING)),
+            CountdownTimer(2, state = CountdownState(60_000, remainingWhenPausedMillis = 30_000, status = CountdownState.Status.PAUSED)),
+            CountdownTimer(3, state = CountdownState(5_000, status = CountdownState.Status.IDLE)),
+            CountdownTimer(4, state = CountdownState(5_000, remainingWhenPausedMillis = 0, status = CountdownState.Status.FINISHED)),
         )
         assertEquals(timers, StateCodec.decodeTimers(StateCodec.encodeTimers(timers)))
     }

@@ -1,8 +1,11 @@
 package com.zenkit.clock.data
 
 import com.zenkit.clock.domain.time.Alarm
+import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.CountdownTimer
 import com.zenkit.clock.domain.time.StopwatchState
+import com.zenkit.clock.domain.time.TimerPreset
+import com.zenkit.clock.domain.time.TimerPresets
 import java.time.ZoneId
 
 class ClockRepository(
@@ -40,11 +43,30 @@ class ClockRepository(
         store.putString(KEY_ALARMS, StateCodec.encodeAlarms(alarms))
     }
 
+    /** Built-in presets are returned only when nothing was stored yet; an explicitly emptied list stays empty. */
+    fun loadPresets(): List<TimerPreset> {
+        val raw = store.getString(KEY_PRESETS) ?: return TimerPresets.DEFAULTS
+        return StateCodec.decodePresets(raw)
+    }
+
+    fun savePresets(presets: List<TimerPreset>) {
+        store.putString(KEY_PRESETS, StateCodec.encodePresets(presets))
+    }
+
+    fun loadSettings(): ClockSettings =
+        StateCodec.decodeSettings(store.getString(KEY_SETTINGS))
+
+    fun saveSettings(settings: ClockSettings) {
+        store.putString(KEY_SETTINGS, StateCodec.encodeSettings(settings))
+    }
+
     companion object {
         const val KEY_WORLD_ZONES = "world_zone_ids"
         const val KEY_STOPWATCH = "stopwatch_state"
         const val KEY_TIMERS = "countdown_timers"
         const val KEY_ALARMS = "alarms"
+        const val KEY_PRESETS = "timer_presets"
+        const val KEY_SETTINGS = "clock_settings"
 
         val DEFAULT_WORLD_ZONE_IDS: List<String> = listOf(
             "America/New_York",

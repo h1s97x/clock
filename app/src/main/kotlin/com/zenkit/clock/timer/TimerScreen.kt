@@ -1,8 +1,7 @@
 package com.zenkit.clock.timer
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,22 +14,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,7 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,8 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.clock.R
@@ -57,238 +49,384 @@ import com.zenkit.clock.domain.time.Countdown
 import com.zenkit.clock.domain.time.CountdownState
 import com.zenkit.clock.domain.time.CountdownTimer
 import com.zenkit.clock.domain.time.TimeFormat
-import com.zenkit.clock.ui.NavIconType
-import com.zenkit.clock.ui.NavTabIcon
-import com.zenkit.clock.ui.PrimaryActionButton
+import com.zenkit.clock.domain.time.TimerPreset
+import com.zenkit.clock.ui.ActionIcon
+import com.zenkit.clock.ui.ActionIconType
+import com.zenkit.clock.ui.ClockFab
 import com.zenkit.clock.ui.SmallPillButton
+import com.zenkit.clock.ui.TabularNumbers
 import com.zenkit.clock.ui.TimerAlert
+import com.zenkit.clock.ui.WheelPicker
 import com.zenkit.clock.ui.ZenCard
 import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.durationMillisText
-import com.zenkit.clock.ui.durationMinutesText
 import com.zenkit.clock.ui.mutedContentColor
 import com.zenkit.clock.ui.rememberWallClockMillis
-import com.zenkit.common.designsystem.ZenKitShapes
+import com.zenkit.clock.ui.theme.ClockCardShape
+import com.zenkit.clock.ui.theme.ClockPillShape
 
-private val QUICK_PRESET_MINUTES = listOf(1, 3, 5, 10, 15, 30, 60)
+private data class PresetDraft(
+    val id: Long,
+    val name: String,
+    val hours: Int,
+    val minutes: Int,
+    val seconds: Int,
+)
 
 @Composable
 fun TimerScreen(viewModel: TimerViewModel) {
     val timers by viewModel.timers.collectAsState()
-    val now = rememberWallClockMillis(intervalMs = 100L)
+    val presets by viewModel.presets.collectAsState()
+    val context = LocalContext.current
+
+    val now = rememberWallClockMillis(100L)
     LaunchedEffect(now) { viewModel.tick(now) }
 
-    val context = LocalContext.current
-    val finishedIds = remember(timers) {
-        timers.filter { it.state.status == CountdownState.Status.FINISHED }.map { it.id }
-    }
-    val knownFinished = remember { mutableStateListOf<Long>().apply { addAll(finishedIds) } }
-    LaunchedEffect(finishedIds) {
-        if (finishedIds.any { it !in knownFinished }) {
-            TimerAlert.trigger(context)
+    // Short beep + vibration when a timer finishes while this screen is visible
+    // (background finishes are handled by TimerReceiver's notification).
+    val previousStatus = remember { mutableStateMapOf<Long, CountdownState.Status>() }
+    LaunchedEffect(timers) {
+        val presentIds = timers.map { it.id }.toSet()
+        previousStatus.keys.retainAll(presentIds)
+        timers.forEach { timer ->
+            val previous = previousStatus[timer.id]
+            val status = timer.state.status
+            if (previous == CountdownState.Status.RUNNING && status == CountdownState.Status.FINISHED) {
+                TimerAlert.trigger(context)
+            }
+            previousStatus[timer.id] = status
         }
-        knownFinished.clear()
-        knownFinished.addAll(finishedIds)
     }
 
-    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var hours by rememberSaveable { mutableIntStateOf(0) }
+    var minutes by rememberSaveable { mutableIntStateOf(5) }
+    var seconds by rememberSaveable { mutableIntStateOf(0) }
+    val totalMillis = (hours * 3600L + minutes * 60L + seconds) * 1000L
+    var presetDraft by remember { mutableStateOf<PresetDraft?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (timers.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                NavTabIcon(
-                    type = NavIconType.TIMER,
-                    modifier = Modifier.size(72.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.height(20.dp))
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 130.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
                 Text(
-                    text = stringResource(R.string.timer_empty_title),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.timer_empty_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = mutedContentColor(),
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(24.dp))
-                PrimaryActionButton(
-                    text = stringResource(R.string.timer_add),
-                    onClick = { showAddDialog = true },
-                    modifier = Modifier.widthIn(min = 190.dp),
+                    text = stringResource(R.string.timer_title),
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(timers, key = { it.id }) { timer ->
-                    TimerCard(
+
+            if (timers.isNotEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.timer_background_section),
+                        modifier = Modifier.padding(start = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = mutedContentColor(),
+                    )
+                }
+                // Namespaced keys: timers and presets live in the same LazyColumn and both start ids at 1.
+                items(timers, key = { "timer-${it.id}" }) { timer ->
+                    ActiveTimerCard(
                         timer = timer,
                         nowMillis = now,
                         onStart = { viewModel.start(timer.id) },
                         onPause = { viewModel.pause(timer.id) },
                         onResume = { viewModel.resume(timer.id) },
                         onRestart = { viewModel.restart(timer.id) },
-                        onReset = { viewModel.reset(timer.id) },
-                        onDelete = { viewModel.remove(timer.id) },
+                        onClose = { viewModel.remove(timer.id) },
                     )
                 }
             }
 
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(20.dp),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.timer_add),
-                )
+            // Duration wheel picker
+            item {
+                ZenCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 14.dp, bottom = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            WheelColumn(label = stringResource(R.string.timer_hours)) {
+                                WheelPicker(
+                                    count = 24,
+                                    initialIndex = hours,
+                                    onSelected = { hours = it },
+                                    width = 76.dp,
+                                    itemHeight = 50.dp,
+                                )
+                            }
+                            WheelColon()
+                            WheelColumn(label = stringResource(R.string.timer_minutes)) {
+                                WheelPicker(
+                                    count = 60,
+                                    initialIndex = minutes,
+                                    onSelected = { minutes = it },
+                                    width = 76.dp,
+                                    itemHeight = 50.dp,
+                                )
+                            }
+                            WheelColon()
+                            WheelColumn(label = stringResource(R.string.timer_seconds)) {
+                                WheelPicker(
+                                    count = 60,
+                                    initialIndex = seconds,
+                                    onSelected = { seconds = it },
+                                    width = 76.dp,
+                                    itemHeight = 50.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Presets header
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.timer_presets_title),
+                        modifier = Modifier.weight(1f),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    TextButton(
+                        onClick = {
+                            presetDraft = PresetDraft(id = 0L, name = "", hours = 0, minutes = 10, seconds = 0)
+                        },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.timer_preset_add),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+
+            if (presets.isEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.timer_preset_empty),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedContentColor(),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                items(presets, key = { "preset-${it.id}" }) { preset ->
+                    PresetRow(
+                        preset = preset,
+                        onStart = { viewModel.startPreset(preset) },
+                        onEdit = {
+                            val parts = TimeFormat.splitDuration(preset.durationMillis)
+                            presetDraft = PresetDraft(
+                                id = preset.id,
+                                name = preset.name,
+                                hours = parts.hours.coerceAtMost(23),
+                                minutes = parts.minutes,
+                                seconds = parts.seconds,
+                            )
+                        },
+                        onDelete = { viewModel.deletePreset(preset.id) },
+                    )
+                }
             }
         }
+
+        ClockFab(
+            onClick = {
+                if (totalMillis > 0) viewModel.addTimer(totalMillis, startNow = true)
+            },
+            icon = ActionIconType.PLAY,
+            contentDescription = stringResource(R.string.timer_start_custom),
+            enabled = totalMillis > 0,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 104.dp),
+        )
     }
 
-    if (showAddDialog) {
-        AddTimerDialog(
-            onDismiss = { showAddDialog = false },
-            onConfirm = { durationMillis ->
-                viewModel.addTimer(durationMillis, startNow = true)
-                showAddDialog = false
+    presetDraft?.let { draft ->
+        PresetEditorDialog(
+            draft = draft,
+            onDismiss = { presetDraft = null },
+            onSave = { name, durationMillis, id ->
+                viewModel.savePreset(name, durationMillis, id)
+                presetDraft = null
             },
         )
     }
 }
 
 @Composable
-private fun TimerCard(
+private fun WheelColumn(label: String, picker: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        picker()
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = mutedContentColor(),
+        )
+    }
+}
+
+@Composable
+private fun WheelColon() {
+    Box(
+        modifier = Modifier
+            .height(150.dp)
+            .padding(horizontal = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = ":",
+            fontSize = 28.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun ActiveTimerCard(
     timer: CountdownTimer,
     nowMillis: Long,
     onStart: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRestart: () -> Unit,
-    onReset: () -> Unit,
-    onDelete: () -> Unit,
+    onClose: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val state = timer.state
+    val status = state.status
     val remaining = Countdown.remaining(state, nowMillis)
-    val duration = state.durationMillis.coerceAtLeast(1L)
-    val progress = (remaining.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-    val finished = state.status == CountdownState.Status.FINISHED
-    val statusText = when (state.status) {
-        CountdownState.Status.IDLE -> stringResource(R.string.timer_status_idle)
-        CountdownState.Status.RUNNING -> stringResource(R.string.timer_status_running)
-        CountdownState.Status.PAUSED -> stringResource(R.string.timer_status_paused)
-        CountdownState.Status.FINISHED -> stringResource(R.string.timer_status_finished)
+    val duration = state.durationMillis
+    val fraction = if (duration > 0) (remaining.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val title = timer.label.ifBlank { durationMillisText(duration) }
+    val statusText = stringResource(
+        when (status) {
+            CountdownState.Status.IDLE -> R.string.timer_status_idle
+            CountdownState.Status.RUNNING -> R.string.timer_status_running
+            CountdownState.Status.PAUSED -> R.string.timer_status_paused
+            CountdownState.Status.FINISHED -> R.string.timer_status_finished
+        },
+    )
+    val statusColor = when (status) {
+        CountdownState.Status.RUNNING, CountdownState.Status.FINISHED -> colors.primary
+        else -> mutedContentColor()
+    }
+    val digitsColor = when (status) {
+        CountdownState.Status.FINISHED -> colors.primary
+        CountdownState.Status.PAUSED -> colors.onSurface.copy(alpha = 0.55f)
+        else -> colors.onSurface
     }
 
     ZenCard {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = durationMillisText(state.durationMillis),
-                        style = MaterialTheme.typography.titleMedium,
+                        text = title,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = statusText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (finished) MaterialTheme.colorScheme.primary else mutedContentColor(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColor,
+                        maxLines = 1,
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = TimeFormat.formatCountdown(remaining),
-                    style = clockDigitsStyle(size = 32, weight = FontWeight.W300),
-                    color = if (finished) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    style = clockDigitsStyle(38, FontWeight.W300),
+                    color = digitsColor,
                     maxLines = 1,
                 )
             }
-
-            Spacer(Modifier.height(12.dp))
-
+            // Remaining-time progress bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
                     .height(6.dp)
-                    .clip(ZenKitShapes.Pill)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
+                    .clip(ClockPillShape)
+                    .background(colors.onSurface.copy(alpha = 0.08f)),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .clip(ZenKitShapes.Pill)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
+                if (fraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .fillMaxHeight()
+                            .clip(ClockPillShape)
+                            .background(if (status == CountdownState.Status.PAUSED) colors.primary.copy(alpha = 0.45f) else colors.primary),
+                    )
+                }
             }
-
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDelete) {
+                TextButton(onClick = onClose) {
                     Text(
-                        text = stringResource(R.string.timer_delete),
+                        text = stringResource(
+                            if (status == CountdownState.Status.FINISHED) R.string.timer_finished_close else R.string.timer_delete,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = mutedContentColor(),
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                when (state.status) {
-                    CountdownState.Status.IDLE -> {
-                        SmallPillButton(
-                            text = stringResource(R.string.timer_start),
-                            onClick = onStart,
-                        )
-                    }
+                when (status) {
+                    CountdownState.Status.RUNNING -> SmallPillButton(
+                        text = stringResource(R.string.timer_pause),
+                        onClick = onPause,
+                    )
 
-                    CountdownState.Status.RUNNING -> {
-                        TextButton(onClick = onReset) {
-                            Text(stringResource(R.string.timer_reset))
-                        }
-                        SmallPillButton(
-                            text = stringResource(R.string.timer_pause),
-                            onClick = onPause,
-                        )
-                    }
+                    CountdownState.Status.PAUSED -> SmallPillButton(
+                        text = stringResource(R.string.timer_resume),
+                        onClick = onResume,
+                    )
 
-                    CountdownState.Status.PAUSED -> {
-                        TextButton(onClick = onReset) {
-                            Text(stringResource(R.string.timer_reset))
-                        }
-                        SmallPillButton(
-                            text = stringResource(R.string.timer_resume),
-                            onClick = onResume,
-                        )
-                    }
+                    CountdownState.Status.FINISHED -> SmallPillButton(
+                        text = stringResource(R.string.timer_restart),
+                        onClick = onRestart,
+                    )
 
-                    CountdownState.Status.FINISHED -> {
-                        TextButton(onClick = onReset) {
-                            Text(stringResource(R.string.timer_reset))
-                        }
-                        SmallPillButton(
-                            text = stringResource(R.string.timer_restart),
-                            onClick = onRestart,
-                        )
-                    }
+                    CountdownState.Status.IDLE -> SmallPillButton(
+                        text = stringResource(R.string.timer_start),
+                        onClick = onStart,
+                    )
                 }
             }
         }
@@ -296,141 +434,188 @@ private fun TimerCard(
 }
 
 @Composable
-private fun AddTimerDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (Long) -> Unit,
+private fun PresetRow(
+    preset: TimerPreset,
+    onStart: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
 ) {
-    var hours by rememberSaveable { mutableIntStateOf(0) }
-    var minutes by rememberSaveable { mutableIntStateOf(5) }
-    var seconds by rememberSaveable { mutableIntStateOf(0) }
+    val colors = MaterialTheme.colorScheme
+    ZenCard(
+        modifier = Modifier
+            .clip(ClockCardShape)
+            .clickable(onClick = onStart),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = preset.name,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = durationMillisText(preset.durationMillis),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedContentColor(),
+                )
+            }
+            IconButton(onClick = onEdit) {
+                ActionIcon(
+                    type = ActionIconType.EDIT,
+                    modifier = Modifier.size(18.dp),
+                    tint = mutedContentColor(),
+                )
+            }
+            IconButton(onClick = onDelete) {
+                ActionIcon(
+                    type = ActionIconType.DELETE,
+                    modifier = Modifier.size(18.dp),
+                    tint = mutedContentColor(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetEditorDialog(
+    draft: PresetDraft,
+    onDismiss: () -> Unit,
+    onSave: (name: String, durationMillis: Long, id: Long) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var name by remember(draft) { mutableStateOf(draft.name) }
+    var hours by remember(draft) { mutableIntStateOf(draft.hours) }
+    var minutes by remember(draft) { mutableIntStateOf(draft.minutes) }
+    var seconds by remember(draft) { mutableIntStateOf(draft.seconds) }
     val totalMillis = (hours * 3600L + minutes * 60L + seconds) * 1000L
+    val valid = name.isNotBlank() && totalMillis > 0
+
+    val selectedStyle = TextStyle(
+        fontSize = 24.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
+    )
+    val unselectedStyle = TextStyle(
+        fontSize = 17.sp,
+        fontWeight = FontWeight.Normal,
+        fontFeatureSettings = "tnum",
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(stringResource(R.string.timer_add_title)) },
+        containerColor = colors.surface,
+        shape = ClockCardShape,
+        title = {
+            Text(
+                text = stringResource(
+                    if (draft.id == 0L) R.string.timer_preset_create_title else R.string.timer_preset_edit_title,
+                ),
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = TimeFormat.formatDurationClock(totalMillis),
-                    style = clockDigitsStyle(size = 40, weight = FontWeight.W300),
-                    color = if (totalMillis > 0L) MaterialTheme.colorScheme.onSurface else mutedContentColor(),
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(12) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.timer_preset_name)) },
+                    placeholder = { Text(stringResource(R.string.timer_preset_name_hint)) },
+                    singleLine = true,
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    NumberStepper(
-                        label = stringResource(R.string.timer_hours),
-                        value = hours,
-                        onDecrease = { hours = (hours + 23) % 24 },
-                        onIncrease = { hours = (hours + 1) % 24 },
-                    )
-                    NumberStepper(
-                        label = stringResource(R.string.timer_minutes),
-                        value = minutes,
-                        onDecrease = { minutes = (minutes + 59) % 60 },
-                        onIncrease = { minutes = (minutes + 1) % 60 },
-                    )
-                    NumberStepper(
-                        label = stringResource(R.string.timer_seconds),
-                        value = seconds,
-                        onDecrease = { seconds = (seconds + 59) % 60 },
-                        onIncrease = { seconds = (seconds + 1) % 60 },
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    QUICK_PRESET_MINUTES.forEach { preset ->
-                        val presetMillis = preset * 60_000L
-                        FilterChip(
-                            selected = totalMillis == presetMillis,
-                            onClick = {
-                                hours = preset / 60
-                                minutes = preset % 60
-                                seconds = 0
-                            },
-                            label = { Text(durationMinutesText(preset)) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                                labelColor = MaterialTheme.colorScheme.onSurface,
-                                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                                selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            border = null,
+                    WheelColumn(label = stringResource(R.string.timer_hours)) {
+                        WheelPicker(
+                            count = 24,
+                            initialIndex = hours,
+                            onSelected = { hours = it },
+                            width = 62.dp,
+                            itemHeight = 44.dp,
+                            selectedTextStyle = selectedStyle,
+                            unselectedTextStyle = unselectedStyle,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(132.dp)
+                            .padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = ":",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                    }
+                    WheelColumn(label = stringResource(R.string.timer_minutes)) {
+                        WheelPicker(
+                            count = 60,
+                            initialIndex = minutes,
+                            onSelected = { minutes = it },
+                            width = 62.dp,
+                            itemHeight = 44.dp,
+                            selectedTextStyle = selectedStyle,
+                            unselectedTextStyle = unselectedStyle,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(132.dp)
+                            .padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = ":",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                        )
+                    }
+                    WheelColumn(label = stringResource(R.string.timer_seconds)) {
+                        WheelPicker(
+                            count = 60,
+                            initialIndex = seconds,
+                            onSelected = { seconds = it },
+                            width = 62.dp,
+                            itemHeight = 44.dp,
+                            selectedTextStyle = selectedStyle,
+                            unselectedTextStyle = unselectedStyle,
                         )
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(totalMillis) },
-                enabled = totalMillis > 0L,
-                shape = ZenKitShapes.Pill,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                ),
+            TextButton(
+                onClick = { if (valid) onSave(name.trim(), totalMillis, draft.id) },
+                enabled = valid,
             ) {
-                Text(stringResource(R.string.timer_start))
+                Text(
+                    text = stringResource(R.string.action_save),
+                    color = if (valid) colors.primary else colors.onSurface.copy(alpha = 0.35f),
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
+                Text(text = stringResource(R.string.action_cancel))
             }
         },
     )
-}
-
-@Composable
-private fun NumberStepper(
-    label: String,
-    value: Int,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = mutedContentColor(),
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = TimeFormat.formatTwoDigits(value),
-            style = clockDigitsStyle(size = 28, weight = FontWeight.W300),
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StepButton(symbol = "−", onClick = onDecrease)
-            StepButton(symbol = "+", onClick = onIncrease)
-        }
-    }
-}
-
-@Composable
-private fun StepButton(symbol: String, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.size(36.dp),
-        contentPadding = PaddingValues(0.dp),
-        shape = CircleShape,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-    ) {
-        Text(text = symbol, fontSize = 18.sp, textAlign = TextAlign.Center)
-    }
 }

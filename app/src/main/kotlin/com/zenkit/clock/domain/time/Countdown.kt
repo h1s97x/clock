@@ -11,6 +11,8 @@ data class CountdownState(
 
 data class CountdownTimer(
     val id: Long,
+    /** Optional name shown on the timer card and notification (preset name or custom label). */
+    val label: String = "",
     val state: CountdownState,
 )
 
@@ -36,14 +38,17 @@ object Countdown {
 
     fun tick(state: CountdownState, nowMillis: Long): CountdownState =
         if (state.status == CountdownState.Status.RUNNING && remaining(state, nowMillis) == 0L) {
-            state.copy(
-                endAtMillis = null,
-                remainingWhenPausedMillis = 0,
-                status = CountdownState.Status.FINISHED,
-            )
+            finish(state)
         } else {
             state
         }
+
+    fun finish(state: CountdownState): CountdownState =
+        state.copy(
+            endAtMillis = null,
+            remainingWhenPausedMillis = 0,
+            status = CountdownState.Status.FINISHED,
+        )
 
     fun pause(state: CountdownState, nowMillis: Long): CountdownState =
         if (state.status == CountdownState.Status.RUNNING) {

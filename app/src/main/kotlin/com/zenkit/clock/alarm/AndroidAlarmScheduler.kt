@@ -7,13 +7,39 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import com.zenkit.clock.domain.time.Alarm
+import com.zenkit.clock.domain.time.RingAlert
 
 class AndroidAlarmScheduler(context: Context) : AlarmScheduler {
     private val appContext = context.applicationContext
     private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     override fun schedule(alarm: Alarm, triggerAtMillis: Long) {
-        val operation = pendingIntent(alarm.id)
+        setAlarm(triggerAtMillis, ringPendingIntent(alarm.id))
+    }
+
+    override fun cancel(alarm: Alarm) {
+        alarmManager.cancel(ringPendingIntent(alarm.id))
+        alarmManager.cancel(upcomingPendingIntent(alarm.id))
+        alarmManager.cancel(snoozePendingIntent(alarm.id))
+    }
+
+    override fun scheduleUpcoming(alarm: Alarm, triggerAtMillis: Long) {
+        setAlarm(triggerAtMillis, upcomingPendingIntent(alarm.id))
+    }
+
+    override fun cancelUpcoming(alarm: Alarm) {
+        alarmManager.cancel(upcomingPendingIntent(alarm.id))
+    }
+
+    override fun scheduleSnooze(alert: RingAlert, triggerAtMillis: Long) {
+        setAlarm(triggerAtMillis, snoozePendingIntent(alert))
+    }
+
+    override fun cancelSnooze(alarmId: Long) {
+        alarmManager.cancel(snoozePendingIntent(alarmId))
+    }
+
+    private fun setAlarm(triggerAtMillis: Long, operation: PendingIntent) {
         val canScheduleExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
         try {
             if (canScheduleExact) {
@@ -26,15 +52,48 @@ class AndroidAlarmScheduler(context: Context) : AlarmScheduler {
         }
     }
 
-    override fun cancel(alarm: Alarm) {
-        alarmManager.cancel(pendingIntent(alarm.id))
-    }
-
-    private fun pendingIntent(alarmId: Long): PendingIntent {
+    private fun ringPendingIntent(alarmId: Long): PendingIntent {
         val intent = Intent(appContext, AlarmReceiver::class.java).apply {
             action = AlarmReceiver.ACTION_FIRE_ALARM
-            data = Uri.parse("zenkitclock://alarm/$alarmId")
+            data = Uri.parse("zenkitclock://alarm/$alarmId/ring")
             putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            alarmId.toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun upcomingPendingIntent(alarmId: Long): PendingIntent {
+        val intent = Intent(appContext, AlarmReceiver::class.java).apply {
+            action = AlarmReceiver.ACTION_UPCOMING_ALARM
+            data = Uri.parse("zenkitclock://alarm/$alarmId/upcoming")
+            putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            alarmId.toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun snoozePendingIntent(alert: RingAlert): PendingIntent {
+        val intent = RingAlertExtras.toSnoozeIntent(appContext, alert)
+        return PendingIntent.getBroadcast(
+            appContext,
+            alert.alarmId.toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun snoozePendingIntent(alarmId: Long): PendingIntent {
+        val intent = Intent(appContext, AlarmReceiver::class.java).apply {
+            action = AlarmReceiver.ACTION_FIRE_SNOOZE
+            data = Uri.parse("zenkitclock://alarm/$alarmId/snooze")
         }
         return PendingIntent.getBroadcast(
             appContext,

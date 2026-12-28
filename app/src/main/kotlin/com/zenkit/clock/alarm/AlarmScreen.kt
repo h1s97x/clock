@@ -3,6 +3,7 @@ package com.zenkit.clock.alarm
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -10,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,32 +22,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,139 +54,249 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zenkit.clock.BuildConfig
 import com.zenkit.clock.R
 import com.zenkit.clock.domain.time.Alarm
+import com.zenkit.clock.domain.time.AlarmRingtone
+import com.zenkit.clock.domain.time.Alarms
+import com.zenkit.clock.domain.time.ChinaHolidays
+import com.zenkit.clock.domain.time.ClockSettings
+import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.TimeFormat
-import com.zenkit.clock.ui.NavIconType
-import com.zenkit.clock.ui.NavTabIcon
+import com.zenkit.clock.domain.time.VibrateMode
+import com.zenkit.clock.navigation.LocalClockNavHidden
+import com.zenkit.clock.ui.ActionIcon
+import com.zenkit.clock.ui.ActionIconType
+import com.zenkit.clock.ui.ChoiceDialog
+import com.zenkit.clock.ui.ChoiceOption
+import com.zenkit.clock.ui.ClockFab
+import com.zenkit.clock.ui.ClockSwitch
+import com.zenkit.clock.ui.InfoDialog
+import com.zenkit.clock.ui.PageHeader
 import com.zenkit.clock.ui.PrimaryActionButton
+import com.zenkit.clock.ui.SettingsRow
+import com.zenkit.clock.ui.WheelPicker
 import com.zenkit.clock.ui.ZenCard
 import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.mutedContentColor
 import com.zenkit.clock.ui.rememberWallClockMillis
-import com.zenkit.common.designsystem.ZenKitShapes
+import com.zenkit.clock.ui.theme.ClockCardShape
+import com.zenkit.clock.ui.theme.ClockPillShape
 import java.time.DayOfWeek
+import java.time.ZoneId
+
+private enum class RepeatMode { ONCE, WORKDAYS, EVERYDAY, CUSTOM }
+
+private enum class AlarmDialog { RINGTONE, VIBRATE, SNOOZE_INTERVAL, SNOOZE_COUNT }
+
+private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, ABOUT, PRIVACY }
+
+private const val SNOOZE_INTERVAL_OPTIONS = "5,10,15,30"
+private const val SNOOZE_COUNT_OPTIONS = "1,2,3,5"
 
 @Composable
 fun AlarmScreen(viewModel: AlarmViewModel) {
     val alarms by viewModel.alarms.collectAsState()
+    val settings by viewModel.settings.collectAsState()
     val now = rememberWallClockMillis(1_000L)
-    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { }
-    val ensureNotificationPermission = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (alarms.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                NavTabIcon(
-                    type = NavIconType.ALARM,
-                    modifier = Modifier.size(72.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    text = stringResource(R.string.alarm_empty_title),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.alarm_empty_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = mutedContentColor(),
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(24.dp))
-                PrimaryActionButton(
-                    text = stringResource(R.string.alarm_add),
-                    onClick = { showAddDialog = true },
-                    modifier = Modifier.widthIn(min = 190.dp),
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(alarms, key = { it.id }) { alarm ->
-                    AlarmCard(
-                        alarm = alarm,
-                        nowMillis = now,
-                        nextTriggerMillis = viewModel.nextTriggerOf(alarm, now),
-                        onToggle = { enabled ->
-                            if (enabled) ensureNotificationPermission()
-                            viewModel.toggle(alarm, enabled)
-                        },
-                        onEdit = { editingId = alarm.id },
-                    )
-                }
-            }
-
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(20.dp),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.alarm_add),
-                )
-            }
-        }
-    }
-
-    if (showAddDialog) {
-        key("add") {
-            AlarmEditDialog(
-                initial = null,
-                onDismiss = { showAddDialog = false },
-                onSave = { alarm ->
-                    if (alarm.enabled) ensureNotificationPermission()
-                    viewModel.saveAlarm(alarm)
-                    showAddDialog = false
-                },
-            )
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlarmNotifier.canPostNotifications(context)) {
+            runCatching { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
         }
     }
 
     val editingAlarm = editingId?.let { id -> alarms.firstOrNull { it.id == id } }
-    if (editingAlarm != null) {
-        key(editingAlarm.id) {
-            AlarmEditDialog(
-                initial = editingAlarm,
-                onDismiss = { editingId = null },
-                onSave = { alarm ->
-                    if (alarm.enabled) ensureNotificationPermission()
-                    viewModel.saveAlarm(alarm)
-                    editingId = null
-                },
-                onDelete = { alarm ->
-                    viewModel.delete(alarm)
-                    editingId = null
-                },
+    LaunchedEffect(editingId, editingAlarm) {
+        if (editingId != null && editingAlarm == null) editingId = null
+    }
+
+    // Detail pages (edit / settings) hide the floating tab bar and manage their own bottom spacing.
+    val navHidden = LocalClockNavHidden.current
+    val detailVisible = showSettings || creating || editingAlarm != null
+    SideEffect { navHidden.value = detailVisible }
+    DisposableEffect(Unit) {
+        onDispose { navHidden.value = false }
+    }
+
+    when {
+        showSettings -> {
+            BackHandler { showSettings = false }
+            AlarmSettingsPage(
+                settings = settings,
+                onUpdate = { viewModel.updateSettings(it) },
+                onBack = { showSettings = false },
             )
         }
+
+        creating -> {
+            BackHandler { creating = false }
+            val template = remember { viewModel.newAlarmTemplate() }
+            AlarmEditPage(
+                initial = template,
+                isNew = true,
+                settings = settings,
+                onBack = { creating = false },
+                onSave = { alarm ->
+                    viewModel.saveAlarm(alarm)
+                    if (alarm.enabled) ensureNotificationPermission()
+                    creating = false
+                },
+                onDelete = null,
+            )
+        }
+
+        editingAlarm != null -> {
+            key(editingAlarm.id) {
+                BackHandler { editingId = null }
+                AlarmEditPage(
+                    initial = editingAlarm,
+                    isNew = false,
+                    settings = settings,
+                    onBack = { editingId = null },
+                    onSave = { alarm ->
+                        viewModel.saveAlarm(alarm)
+                        if (alarm.enabled) ensureNotificationPermission()
+                        editingId = null
+                    },
+                    onDelete = {
+                        viewModel.delete(editingAlarm)
+                        editingId = null
+                    },
+                )
+            }
+        }
+
+        else -> {
+            AlarmListPage(
+                alarms = alarms,
+                nowMillis = now,
+                nextTrigger = viewModel.nextTriggerAmongEnabled(now),
+                onToggle = { alarm, enabled ->
+                    viewModel.toggle(alarm, enabled)
+                    if (enabled) ensureNotificationPermission()
+                },
+                onEdit = { editingId = it.id },
+                onAdd = { creating = true },
+                onOpenSettings = { showSettings = true },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlarmListPage(
+    alarms: List<Alarm>,
+    nowMillis: Long,
+    nextTrigger: Long?,
+    onToggle: (Alarm, Boolean) -> Unit,
+    onEdit: (Alarm) -> Unit,
+    onAdd: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.alarm_title),
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    if (nextTrigger != null) {
+                        Text(
+                            text = stringResource(
+                                R.string.alarm_distance_until,
+                                TimeFormat.formatDistanceToAlarm(nextTrigger - nowMillis),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mutedContentColor(),
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.alarm_none_upcoming),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mutedContentColor(),
+                        )
+                    }
+                }
+                IconButton(onClick = onOpenSettings) {
+                    ActionIcon(type = ActionIconType.SETTINGS, modifier = Modifier.size(24.dp))
+                }
+            }
+
+            if (alarms.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.alarm_empty_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.alarm_empty_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedContentColor(),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 130.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(alarms, key = { it.id }) { alarm ->
+                        AlarmCard(
+                            alarm = alarm,
+                            nowMillis = nowMillis,
+                            nextTrigger = if (alarm.enabled) {
+                                Alarms.nextTriggerMillis(alarm, nowMillis, ZoneId.systemDefault(), ChinaHolidays.calendar)
+                            } else {
+                                null
+                            },
+                            onToggle = { enabled -> onToggle(alarm, enabled) },
+                            onEdit = { onEdit(alarm) },
+                        )
+                    }
+                }
+            }
+        }
+
+        ClockFab(
+            onClick = onAdd,
+            icon = ActionIconType.PLUS,
+            contentDescription = stringResource(R.string.alarm_add),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 104.dp),
+        )
     }
 }
 
@@ -198,197 +304,719 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
 private fun AlarmCard(
     alarm: Alarm,
     nowMillis: Long,
-    nextTriggerMillis: Long?,
+    nextTrigger: Long?,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
 ) {
-    val enabledAlpha = if (alarm.enabled) 1f else 0.4f
+    val colors = MaterialTheme.colorScheme
+    val muted = mutedContentColor()
     ZenCard(
         modifier = Modifier
-            .clip(ZenKitShapes.Card)
+            .clip(ClockCardShape)
             .clickable(onClick = onEdit),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, top = 14.dp, bottom = 14.dp, end = 12.dp),
+                .padding(start = 20.dp, end = 14.dp, top = 16.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = TimeFormat.formatTime(alarm.hour, alarm.minute),
-                    style = clockDigitsStyle(size = 40, weight = FontWeight.W300),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = enabledAlpha),
+                    style = clockDigitsStyle(46, FontWeight.W300),
+                    color = if (alarm.enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
                     maxLines = 1,
+                )
+                Spacer(Modifier.height(2.dp))
+                val summary = buildString {
+                    append(repeatDaysSummary(alarm.repeatDays))
+                    if (alarm.skipHolidays && alarm.repeatDays.isNotEmpty()) {
+                        append(" · ")
+                        append(stringResource(R.string.alarm_skip_holidays_tag))
+                    }
+                }
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (alarm.enabled) colors.onSurface.copy(alpha = 0.72f) else muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (alarm.label.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = alarm.label,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (alarm.enabled) 0.85f else 0.4f),
+                        color = if (alarm.enabled) colors.onSurface.copy(alpha = 0.86f) else muted,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = repeatDaysSummary(alarm.repeatDays),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = mutedContentColor(),
-                )
-                if (nextTriggerMillis != null) {
-                    Spacer(Modifier.height(2.dp))
+                if (alarm.enabled && nextTrigger != null) {
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = nextAlarmTriggerText(nextTriggerMillis, nowMillis),
+                        text = nextAlarmTriggerText(nextTrigger, nowMillis),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = colors.primary,
+                        maxLines = 1,
                     )
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Switch(
-                checked = alarm.enabled,
-                onCheckedChange = onToggle,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    checkedBorderColor = Color.Transparent,
-                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                    uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                    uncheckedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-                ),
-            )
+            ClockSwitch(checked = alarm.enabled, onCheckedChange = onToggle)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AlarmEditDialog(
-    initial: Alarm?,
-    onDismiss: () -> Unit,
+private fun AlarmEditPage(
+    initial: Alarm,
+    isNew: Boolean,
+    settings: ClockSettings,
+    onBack: () -> Unit,
     onSave: (Alarm) -> Unit,
-    onDelete: ((Alarm) -> Unit)? = null,
+    onDelete: (() -> Unit)?,
 ) {
-    val timeState = rememberTimePickerState(
-        initialHour = initial?.hour ?: 7,
-        initialMinute = initial?.minute ?: 30,
-        is24Hour = true,
-    )
-    var label by rememberSaveable { mutableStateOf(initial?.label ?: "") }
-    var repeatDays by remember {
-        mutableStateOf(initial?.repeatDays ?: emptySet<DayOfWeek>())
+    val colors = MaterialTheme.colorScheme
+    var hour by rememberSaveable { mutableIntStateOf(initial.hour.coerceIn(0, 23)) }
+    var minute by rememberSaveable { mutableIntStateOf(initial.minute.coerceIn(0, 59)) }
+    var label by rememberSaveable { mutableStateOf(initial.label) }
+    val initialMode = remember {
+        when {
+            initial.repeatDays.isEmpty() -> RepeatMode.ONCE
+            initial.repeatDays == Alarms.WORKDAYS -> RepeatMode.WORKDAYS
+            initial.repeatDays.size == 7 -> RepeatMode.EVERYDAY
+            else -> RepeatMode.CUSTOM
+        }
     }
-    val dayLetters = stringArrayResource(R.array.alarm_weekday_short)
+    var mode by rememberSaveable { mutableStateOf(initialMode) }
+    var customMask by rememberSaveable {
+        val days = if (initialMode == RepeatMode.CUSTOM) initial.repeatDays else DayOfWeek.entries.toSet()
+        mutableIntStateOf(days.toMask())
+    }
+    var skipHolidays by rememberSaveable { mutableStateOf(initial.skipHolidays) }
+    var ringtone by rememberSaveable { mutableStateOf(initial.ringtone) }
+    var vibrate by rememberSaveable { mutableStateOf(initial.vibrate) }
+    var snoozeEnabled by rememberSaveable { mutableStateOf(initial.snoozeEnabled) }
+    var snoozeInterval by rememberSaveable { mutableIntStateOf(initial.snoozeIntervalMinutes) }
+    var snoozeCount by rememberSaveable { mutableIntStateOf(initial.snoozeMaxCount) }
+    var dialog by remember { mutableStateOf<AlarmDialog?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = {
-            Text(
-                stringResource(
-                    if (initial == null) R.string.alarm_add_title else R.string.alarm_edit_title,
-                ),
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                TimeInput(state = timeState)
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.alarm_label_hint)) },
-                    singleLine = true,
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    DayOfWeek.entries.forEach { day ->
-                        val selected = day in repeatDays
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                                    },
-                                )
-                                .clickable {
-                                    repeatDays = if (selected) repeatDays - day else repeatDays + day
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = dayLetters[day.value - 1],
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                        }
+    val customDays = remember(customMask) { customMask.toDays() }
+    val effectiveDays: Set<DayOfWeek> = when (mode) {
+        RepeatMode.ONCE -> emptySet()
+        RepeatMode.WORKDAYS -> Alarms.WORKDAYS
+        RepeatMode.EVERYDAY -> DayOfWeek.entries.toSet()
+        RepeatMode.CUSTOM -> customDays
+    }
+
+    val now = rememberWallClockMillis(1_000L)
+    val previewNext = remember(now, hour, minute, effectiveDays, skipHolidays, mode) {
+        Alarms.nextTriggerMillis(
+            Alarm(
+                hour = hour,
+                minute = minute,
+                repeatDays = effectiveDays,
+                enabled = true,
+                skipHolidays = mode != RepeatMode.ONCE && skipHolidays,
+            ),
+            now,
+            ZoneId.systemDefault(),
+            ChinaHolidays.calendar,
+        )
+    }
+
+    val weekdays = stringArrayResource(R.array.alarm_weekday_short)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 36.dp),
+    ) {
+        PageHeader(
+            title = stringResource(if (isNew) R.string.alarm_create_title else R.string.alarm_edit_title),
+            onBack = onBack,
+            modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 6.dp),
+            trailing = {
+                if (onDelete != null) {
+                    IconButton(onClick = { confirmDelete = true }) {
+                        ActionIcon(type = ActionIconType.DELETE, modifier = Modifier.size(22.dp))
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = repeatDaysSummary(repeatDays),
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = mutedContentColor(),
-                    textAlign = TextAlign.Center,
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSave(
-                        Alarm(
-                            id = initial?.id ?: 0L,
-                            hour = timeState.hour,
-                            minute = timeState.minute,
-                            label = label.trim(),
-                            repeatDays = repeatDays,
-                            enabled = initial?.enabled ?: true,
-                        ),
-                    )
-                },
-                shape = ZenKitShapes.Pill,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
-        },
-        dismissButton = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (initial != null && onDelete != null) {
-                    TextButton(onClick = { onDelete(initial) }) {
+            },
+        )
+
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Time wheel card
+            ZenCard {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        WheelPicker(
+                            count = 24,
+                            initialIndex = hour,
+                            onSelected = { hour = it },
+                            width = 84.dp,
+                            itemHeight = 54.dp,
+                        )
                         Text(
-                            text = stringResource(R.string.action_delete),
-                            color = MaterialTheme.colorScheme.error,
+                            text = ":",
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                        )
+                        WheelPicker(
+                            count = 60,
+                            initialIndex = minute,
+                            onSelected = { minute = it },
+                            width = 84.dp,
+                            itemHeight = 54.dp,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (previewNext != null) {
+                            stringResource(
+                                R.string.alarm_distance_until,
+                                TimeFormat.formatDistanceToAlarm(previewNext - now),
+                            )
+                        } else {
+                            stringResource(R.string.alarm_none_upcoming)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedContentColor(),
+                    )
+                }
+            }
+
+            // Repeat card
+            ZenCard {
+                Column {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.alarm_repeat_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mutedContentColor(),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            RepeatChip(
+                                text = stringResource(R.string.alarm_repeat_once),
+                                selected = mode == RepeatMode.ONCE,
+                                onClick = { mode = RepeatMode.ONCE },
+                            )
+                            RepeatChip(
+                                text = stringResource(R.string.alarm_repeat_workdays),
+                                selected = mode == RepeatMode.WORKDAYS,
+                                onClick = { mode = RepeatMode.WORKDAYS },
+                            )
+                            RepeatChip(
+                                text = stringResource(R.string.alarm_repeat_everyday),
+                                selected = mode == RepeatMode.EVERYDAY,
+                                onClick = { mode = RepeatMode.EVERYDAY },
+                            )
+                            RepeatChip(
+                                text = stringResource(R.string.alarm_repeat_custom),
+                                selected = mode == RepeatMode.CUSTOM,
+                                onClick = { mode = RepeatMode.CUSTOM },
+                            )
+                        }
+
+                        if (mode == RepeatMode.CUSTOM) {
+                            Spacer(Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                DayOfWeek.entries.forEachIndexed { index, day ->
+                                    val selected = day in customDays
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (selected) colors.primary else colors.surfaceVariant,
+                                            )
+                                            .clickable { customMask = customMask xor (1 shl index) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = weekdays.getOrElse(index) { "" },
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (selected) colors.onPrimary else colors.onSurface.copy(alpha = 0.72f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        val baseSummary = when {
+                            effectiveDays.isEmpty() && mode == RepeatMode.CUSTOM -> stringResource(R.string.alarm_repeat_none_selected)
+                            effectiveDays.isEmpty() -> stringResource(R.string.alarm_repeat_once)
+                            else -> repeatDaysSummary(effectiveDays)
+                        }
+                        val summary = if (effectiveDays.isNotEmpty() && mode != RepeatMode.ONCE && skipHolidays) {
+                            baseSummary + " · " + stringResource(R.string.alarm_skip_holidays_tag)
+                        } else {
+                            baseSummary
+                        }
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedContentColor(),
+                        )
+                    }
+
+                    if (mode != RepeatMode.ONCE) {
+                        SettingsRow(
+                            title = stringResource(R.string.alarm_setting_holiday),
+                            subtitle = stringResource(R.string.alarm_holiday_desc),
+                            trailing = {
+                                ClockSwitch(
+                                    checked = skipHolidays,
+                                    onCheckedChange = { skipHolidays = it },
+                                )
+                            },
                         )
                     }
                 }
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_cancel))
+            }
+
+            // Name card
+            ZenCard {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it.take(30) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    label = { Text(stringResource(R.string.alarm_label_hint)) },
+                    placeholder = { Text(stringResource(R.string.alarm_label_placeholder)) },
+                    singleLine = true,
+                )
+            }
+
+            // Sound / vibration / snooze card
+            ZenCard {
+                Column {
+                    SettingsRow(
+                        title = stringResource(R.string.alarm_setting_ringtone),
+                        value = ringtoneLabel(ringtone, settings.defaultRingtone),
+                        onClick = { dialog = AlarmDialog.RINGTONE },
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        title = stringResource(R.string.alarm_setting_vibrate),
+                        value = vibrateLabel(vibrate),
+                        onClick = { dialog = AlarmDialog.VIBRATE },
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        title = stringResource(R.string.alarm_setting_snooze),
+                        subtitle = stringResource(R.string.alarm_snooze_desc),
+                        trailing = {
+                            ClockSwitch(
+                                checked = snoozeEnabled,
+                                onCheckedChange = { snoozeEnabled = it },
+                            )
+                        },
+                    )
+                    if (snoozeEnabled) {
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.alarm_setting_snooze_interval),
+                            value = stringResource(R.string.alarm_snooze_minutes_option, snoozeInterval),
+                            onClick = { dialog = AlarmDialog.SNOOZE_INTERVAL },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.alarm_setting_snooze_count),
+                            value = stringResource(R.string.alarm_snooze_times_option, snoozeCount),
+                            onClick = { dialog = AlarmDialog.SNOOZE_COUNT },
+                        )
+                    }
                 }
             }
-        },
+
+            PrimaryActionButton(
+                text = stringResource(R.string.action_save),
+                onClick = {
+                    onSave(
+                        Alarm(
+                            id = initial.id,
+                            hour = hour,
+                            minute = minute,
+                            label = label.trim(),
+                            repeatDays = effectiveDays,
+                            enabled = if (isNew) true else initial.enabled,
+                            skipHolidays = mode != RepeatMode.ONCE && skipHolidays,
+                            ringtone = ringtone,
+                            vibrate = vibrate,
+                            snoozeEnabled = snoozeEnabled,
+                            snoozeIntervalMinutes = snoozeInterval,
+                            snoozeMaxCount = snoozeCount,
+                        ),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    when (dialog) {
+        AlarmDialog.RINGTONE -> ChoiceDialog(
+            title = stringResource(R.string.alarm_ringtone_dialog_title),
+            options = AlarmRingtone.entries.map { option ->
+                ChoiceOption(
+                    label = if (option == AlarmRingtone.DEFAULT) {
+                        stringResource(R.string.alarm_ringtone_default, ringtoneName(settings.defaultRingtone))
+                    } else {
+                        ringtoneName(option)
+                    },
+                    selected = option == ringtone,
+                )
+            },
+            onSelect = { index ->
+                ringtone = AlarmRingtone.entries[index]
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
+        AlarmDialog.VIBRATE -> ChoiceDialog(
+            title = stringResource(R.string.alarm_vibrate_dialog_title),
+            options = VibrateMode.entries.map { option ->
+                ChoiceOption(label = vibrateLabel(option), selected = option == vibrate)
+            },
+            onSelect = { index ->
+                vibrate = VibrateMode.entries[index]
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
+        AlarmDialog.SNOOZE_INTERVAL -> {
+            val options = SNOOZE_INTERVAL_OPTIONS.split(',').map { it.toInt() }
+                .let { if (snoozeInterval in it) it else (it + snoozeInterval).sorted() }
+            ChoiceDialog(
+                title = stringResource(R.string.alarm_snooze_interval_dialog_title),
+                options = options.map { option ->
+                    ChoiceOption(label = stringResource(R.string.alarm_snooze_minutes_option, option), selected = option == snoozeInterval)
+                },
+                onSelect = { index ->
+                    snoozeInterval = options[index]
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+        }
+
+        AlarmDialog.SNOOZE_COUNT -> {
+            val options = SNOOZE_COUNT_OPTIONS.split(',').map { it.toInt() }
+                .let { if (snoozeCount in it) it else (it + snoozeCount).sorted() }
+            ChoiceDialog(
+                title = stringResource(R.string.alarm_snooze_count_dialog_title),
+                options = options.map { option ->
+                    ChoiceOption(label = stringResource(R.string.alarm_snooze_times_option, option), selected = option == snoozeCount)
+                },
+                onSelect = { index ->
+                    snoozeCount = options[index]
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+        }
+
+        null -> Unit
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = colors.surface,
+            shape = ClockCardShape,
+            title = { Text(text = stringResource(R.string.alarm_delete_title), fontWeight = FontWeight.SemiBold) },
+            text = { Text(text = stringResource(R.string.alarm_delete_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete?.invoke()
+                    },
+                ) {
+                    Text(text = stringResource(R.string.action_delete), color = colors.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RepeatChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .clip(ClockPillShape)
+            .background(if (selected) colors.primary else colors.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) colors.onPrimary else colors.onSurface.copy(alpha = 0.86f),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun RowDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .height(1.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant),
+    )
+}
+
+@Composable
+private fun ringtoneName(ringtone: AlarmRingtone): String = stringResource(
+    when (ringtone) {
+        AlarmRingtone.MORNING -> R.string.alarm_ringtone_morning
+        AlarmRingtone.BREEZE -> R.string.alarm_ringtone_breeze
+        AlarmRingtone.BELL -> R.string.alarm_ringtone_bell
+        AlarmRingtone.DEFAULT -> R.string.alarm_ringtone_morning
+    },
+)
+
+@Composable
+private fun ringtoneLabel(ringtone: AlarmRingtone, defaultRingtone: AlarmRingtone): String =
+    if (ringtone == AlarmRingtone.DEFAULT) {
+        stringResource(R.string.alarm_ringtone_default, ringtoneName(defaultRingtone))
+    } else {
+        ringtoneName(ringtone)
+    }
+
+@Composable
+private fun vibrateLabel(mode: VibrateMode): String = stringResource(
+    when (mode) {
+        VibrateMode.DEFAULT -> R.string.alarm_vibrate_default
+        VibrateMode.STRONG -> R.string.alarm_vibrate_strong
+        VibrateMode.OFF -> R.string.alarm_vibrate_off
+    },
+)
+
+@Composable
+private fun dismissModeName(mode: DismissMode): String = stringResource(
+    when (mode) {
+        DismissMode.BUTTON -> R.string.settings_dismiss_button
+        DismissMode.VOLUME_KEY -> R.string.settings_dismiss_volume
+    },
+)
+
+private fun Set<DayOfWeek>.toMask(): Int =
+    fold(0) { mask, day -> mask or (1 shl day.ordinal) }
+
+private fun Int.toDays(): Set<DayOfWeek> =
+    DayOfWeek.entries.filter { (this and (1 shl it.ordinal)) != 0 }.toSet()
+
+@Composable
+private fun AlarmSettingsPage(
+    settings: ClockSettings,
+    onUpdate: (ClockSettings) -> Unit,
+    onBack: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        PageHeader(
+            title = stringResource(R.string.alarm_settings_title),
+            onBack = onBack,
+            modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                SectionLabel(stringResource(R.string.settings_section_alarm))
+            }
+            item {
+                ZenCard {
+                    Column {
+                        SettingsRow(
+                            title = stringResource(R.string.settings_ring_duration),
+                            subtitle = stringResource(R.string.settings_ring_duration_desc),
+                            value = stringResource(R.string.settings_ring_duration_option, settings.ringDurationMinutes),
+                            onClick = { dialog = SettingsDialog.RING_DURATION },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_dismiss_mode),
+                            value = dismissModeName(settings.dismissMode),
+                            onClick = { dialog = SettingsDialog.DISMISS_MODE },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_default_ringtone),
+                            value = ringtoneName(settings.defaultRingtone),
+                            onClick = { dialog = SettingsDialog.DEFAULT_RINGTONE },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_upcoming_notify),
+                            subtitle = stringResource(R.string.settings_upcoming_notify_desc),
+                            trailing = {
+                                ClockSwitch(
+                                    checked = settings.upcomingNotifyEnabled,
+                                    onCheckedChange = { onUpdate(settings.copy(upcomingNotifyEnabled = it)) },
+                                )
+                            },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_fade_in),
+                            subtitle = stringResource(R.string.settings_fade_in_desc),
+                            trailing = {
+                                ClockSwitch(
+                                    checked = settings.fadeInEnabled,
+                                    onCheckedChange = { onUpdate(settings.copy(fadeInEnabled = it)) },
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+            item {
+                SectionLabel(
+                    text = stringResource(R.string.settings_section_other),
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            item {
+                ZenCard {
+                    Column {
+                        SettingsRow(
+                            title = stringResource(R.string.settings_about),
+                            onClick = { dialog = SettingsDialog.ABOUT },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_privacy),
+                            onClick = { dialog = SettingsDialog.PRIVACY },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_version),
+                            value = BuildConfig.VERSION_NAME,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    when (dialog) {
+        SettingsDialog.RING_DURATION -> ChoiceDialog(
+            title = stringResource(R.string.settings_ring_duration),
+            options = ClockSettings.RING_DURATION_OPTIONS.map { minutes ->
+                ChoiceOption(
+                    label = stringResource(R.string.settings_ring_duration_option, minutes),
+                    selected = minutes == settings.ringDurationMinutes,
+                )
+            },
+            onSelect = { index ->
+                onUpdate(settings.copy(ringDurationMinutes = ClockSettings.RING_DURATION_OPTIONS[index]))
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
+        SettingsDialog.DISMISS_MODE -> ChoiceDialog(
+            title = stringResource(R.string.settings_dismiss_mode),
+            options = DismissMode.entries.map { mode ->
+                ChoiceOption(label = dismissModeName(mode), selected = mode == settings.dismissMode)
+            },
+            onSelect = { index ->
+                onUpdate(settings.copy(dismissMode = DismissMode.entries[index]))
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
+        SettingsDialog.DEFAULT_RINGTONE -> {
+            val options = listOf(AlarmRingtone.MORNING, AlarmRingtone.BREEZE, AlarmRingtone.BELL)
+            ChoiceDialog(
+                title = stringResource(R.string.settings_default_ringtone),
+                options = options.map { ringtone ->
+                    ChoiceOption(label = ringtoneName(ringtone), selected = ringtone == settings.defaultRingtone)
+                },
+                onSelect = { index ->
+                    onUpdate(settings.copy(defaultRingtone = options[index]))
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+        }
+
+        SettingsDialog.ABOUT -> InfoDialog(
+            title = stringResource(R.string.settings_about),
+            content = stringResource(R.string.settings_about_content),
+            onDismiss = { dialog = null },
+        )
+
+        SettingsDialog.PRIVACY -> InfoDialog(
+            title = stringResource(R.string.settings_privacy),
+            content = stringResource(R.string.settings_privacy_content),
+            onDismiss = { dialog = null },
+        )
+
+        null -> Unit
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier.padding(start = 6.dp, top = 2.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = mutedContentColor(),
     )
 }

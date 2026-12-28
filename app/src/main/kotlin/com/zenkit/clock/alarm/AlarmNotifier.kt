@@ -9,73 +9,134 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.os.Build
-import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.zenkit.clock.MainActivity
 import com.zenkit.clock.R
 import com.zenkit.clock.domain.time.Alarm
+import com.zenkit.clock.domain.time.RingAlert
 import com.zenkit.clock.domain.time.TimeFormat
 import java.util.Locale
 
 object AlarmNotifier {
-    const val CHANNEL_ID = "zenkit_clock_alarm"
+    /** Full-screen ring channel: silent, the ring sound and vibration are driven by RingActivity itself. */
+    const val CHANNEL_RING = "zenkit_clock_ring"
 
-    fun ensureChannel(context: Context) {
+    /** Heads-up channel for「即将响铃」notifications 15 minutes before an alarm. */
+    const val CHANNEL_UPCOMING = "zenkit_clock_upcoming"
+
+    fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            context.getString(R.string.alarm_channel_name),
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            description = context.getString(R.string.alarm_channel_description)
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0L, 500L, 300L, 500L)
-            setSound(Settings.System.DEFAULT_ALARM_ALERT_URI, attributes)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        if (manager.getNotificationChannel(CHANNEL_RING) == null) {
+            val ringChannel = NotificationChannel(
+                CHANNEL_RING,
+                context.getString(R.string.alarm_channel_ring_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.alarm_channel_ring_description)
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(ringChannel)
         }
-        manager.createNotificationChannel(channel)
+        if (manager.getNotificationChannel(CHANNEL_UPCOMING) == null) {
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val upcomingChannel = NotificationChannel(
+                CHANNEL_UPCOMING,
+                context.getString(R.string.alarm_channel_upcoming_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.alarm_channel_upcoming_description)
+                setSound(android.provider.Settings.System.DEFAULT_NOTIFICATION_URI, attributes)
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(upcomingChannel)
+        }
     }
 
-    fun notifyAlarm(context: Context, alarm: Alarm) {
-        ensureChannel(context)
+    fun canPostNotifications(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** Full-screen-intent notification that brings [RingActivity] up (also from the lock screen). */
+    fun notifyRing(context: Context, alert: RingAlert) {
+        ensureChannels(context)
+        if (!canPostNotifications(context)) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        val timeText = TimeFormat.formatTime(alarm.hour, alarm.minute)
-        val contentText = if (alarm.label.isBlank()) {
+        val ringIntent = RingActivity.intent(context, alert)
+        val fullScreenIntent = PendingIntent.getActivity(
+            context,
+            RING_REQUEST_CODE,
+            ringIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val contentText = if (alert.label.isBlank()) {
             context.getString(R.string.alarm_notification_text_default)
         } else {
-            context.getString(R.string.alarm_notification_text, alarm.label)
+            context.getString(R.string.alarm_notification_text, alert.label)
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_RING)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(context.getString(R.string.alarm_notification_title, TimeFormat.formatTime(alert.hour, alert.minute)))
+            .setContentText(contentText)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(fullScreenIntent)
+            .setFullScreenIntent(fullScreenIntent, true)
+            .build()
+        manager.notify(RING_NOTIFICATION_ID, notification)
+    }
+
+    fun cancelRing(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(RING_NOTIFICATION_ID)
+    }
+
+    fun notifyUpcoming(context: Context, alarm: Alarm) {
+        ensureChannels(context)
+        if (!canPostNotifications(context)) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val timeText = TimeFormat.formatTime(alarm.hour, alarm.minute)
+        val minutes = (com.zenkit.clock.domain.time.ClockSettings.UPCOMING_NOTIFY_LEAD_MILLIS / 60_000L).toInt()
+        val contentText = if (alarm.label.isBlank()) {
+            context.getString(R.string.alarm_upcoming_text, minutes)
+        } else {
+            context.getString(R.string.alarm_upcoming_text_label, alarm.label, minutes)
         }
         val contentIntent = PendingIntent.getActivity(
             context,
             alarm.id.toInt(),
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(MainActivity.EXTRA_TAB, 2)
+                putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_ALARM)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, CHANNEL_UPCOMING)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(context.getString(R.string.alarm_notification_title, timeText))
+            .setContentTitle(context.getString(R.string.alarm_upcoming_title, timeText))
             .setContentText(contentText)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .build()
-        manager.notify(
-            String.format(Locale.ROOT, "alarm_%d", alarm.id).hashCode(),
-            notification,
-        )
+        manager.notify(upcomingNotificationId(alarm.id), notification)
     }
+
+    fun cancelUpcoming(context: Context, alarmId: Long) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(upcomingNotificationId(alarmId))
+    }
+
+    private const val RING_REQUEST_CODE = 0x0A1A
+    const val RING_NOTIFICATION_ID = 0x0A1B
+
+    private fun upcomingNotificationId(alarmId: Long): Int =
+        String.format(Locale.ROOT, "upcoming_%d", alarmId).hashCode()
 }

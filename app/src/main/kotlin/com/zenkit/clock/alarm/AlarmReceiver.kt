@@ -5,27 +5,62 @@ import android.content.Context
 import android.content.Intent
 import com.zenkit.clock.ClockApplication
 import com.zenkit.clock.domain.time.Alarms
+import com.zenkit.clock.domain.time.ChinaHolidays
+import com.zenkit.clock.domain.time.ClockSettings
+import com.zenkit.clock.domain.time.RingAlert
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != ACTION_FIRE_ALARM) return
         val app = context.applicationContext as? ClockApplication ?: return
-        val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
-        val repository = app.container.repository
-        val alarm = repository.loadAlarms().firstOrNull { it.id == alarmId } ?: return
+        when (intent?.action) {
+            ACTION_FIRE_ALARM -> handleFire(context, app, intent)
+            ACTION_UPCOMING_ALARM -> handleUpcoming(context, app, intent)
+            ACTION_FIRE_SNOOZE -> handleSnooze(context, intent)
+        }
+    }
 
-        AlarmNotifier.notifyAlarm(context, alarm)
+    private fun handleFire(context: Context, app: ClockApplication, intent: Intent) {
+        val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
+        val container = app.container
+        val repository = container.repository
+        val alarm = repository.loadAlarms().firstOrNull { it.id == alarmId } ?: return
+        val settings = repository.loadSettings()
+
+        AlarmNotifier.cancelUpcoming(context, alarmId)
 
         val updated = Alarms.afterFired(alarm)
         repository.saveAlarms(repository.loadAlarms().map { if (it.id == alarmId) updated else it })
         if (updated.enabled) {
-            val next = Alarms.nextTriggerMillis(updated, System.currentTimeMillis()) ?: return
-            app.container.alarmScheduler.schedule(updated, next)
+            val now = System.currentTimeMillis()
+            val next = Alarms.nextTriggerMillis(updated, now, calendar = ChinaHolidays.calendar)
+            if (next != null) {
+                container.alarmScheduler.schedule(updated, next)
+                val upcomingAt = next - ClockSettings.UPCOMING_NOTIFY_LEAD_MILLIS
+                if (settings.upcomingNotifyEnabled && upcomingAt > now) {
+                    container.alarmScheduler.scheduleUpcoming(updated, upcomingAt)
+                }
+            }
         }
+        RingLauncher.start(context, RingAlert.fromAlarm(alarm, settings))
+    }
+
+    private fun handleUpcoming(context: Context, app: ClockApplication, intent: Intent) {
+        val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
+        val repository = app.container.repository
+        val alarm = repository.loadAlarms().firstOrNull { it.id == alarmId } ?: return
+        if (!alarm.enabled || !repository.loadSettings().upcomingNotifyEnabled) return
+        AlarmNotifier.notifyUpcoming(context, alarm)
+    }
+
+    private fun handleSnooze(context: Context, intent: Intent) {
+        val alert = RingAlertExtras.read(intent) ?: return
+        RingLauncher.start(context, alert)
     }
 
     companion object {
         const val ACTION_FIRE_ALARM = "com.zenkit.clock.action.FIRE_ALARM"
+        const val ACTION_UPCOMING_ALARM = "com.zenkit.clock.action.UPCOMING_ALARM"
+        const val ACTION_FIRE_SNOOZE = "com.zenkit.clock.action.FIRE_SNOOZE"
         const val EXTRA_ALARM_ID = "extra_alarm_id"
     }
 }

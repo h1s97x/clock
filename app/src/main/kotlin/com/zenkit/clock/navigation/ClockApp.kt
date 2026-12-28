@@ -1,7 +1,22 @@
 package com.zenkit.clock.navigation
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,18 +30,25 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +62,12 @@ import com.zenkit.clock.stopwatch.StopwatchScreen
 import com.zenkit.clock.stopwatch.StopwatchViewModel
 import com.zenkit.clock.timer.TimerScreen
 import com.zenkit.clock.timer.TimerViewModel
+import com.zenkit.clock.ui.ClockHaptic
+import com.zenkit.clock.ui.ClockMotion
 import com.zenkit.clock.ui.NavTabIcon
+import com.zenkit.clock.ui.rememberClockHaptics
+import com.zenkit.clock.ui.rememberPressedScale
+import com.zenkit.clock.ui.theme.ClockDesign
 import com.zenkit.clock.ui.theme.ClockPillShape
 import com.zenkit.clock.worldclock.WorldClockScreen
 import com.zenkit.clock.worldclock.WorldClockViewModel
@@ -82,29 +109,73 @@ fun ClockApp(
         },
     )
 
+    val palette = ClockDesign.palette
     val navHidden = remember { mutableStateOf(false) }
+    val stateHolder = rememberSaveableStateHolder()
+
+    // A tab switch (e.g. from a notification) always restores the capsule.
+    LaunchedEffect(selectedTab) { navHidden.value = false }
+
     CompositionLocalProvider(LocalClockNavHidden provides navHidden) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding(),
-            ) {
-                when (selectedTab) {
-                    ClockTab.ALARM -> AlarmScreen(viewModel = alarmViewModel)
-                    ClockTab.WORLD_CLOCK -> WorldClockScreen(viewModel = worldClockViewModel)
-                    ClockTab.STOPWATCH -> StopwatchScreen(viewModel = stopwatchViewModel)
-                    ClockTab.TIMER -> TimerScreen(viewModel = timerViewModel)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(listOf(palette.backgroundTop, palette.backgroundBottom)),
+                ),
+        ) {
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    val forward = targetState.ordinal > initialState.ordinal
+                    val inDir = if (forward) 1 else -1
+                    (
+                        slideInHorizontally(
+                            animationSpec = tween(ClockMotion.SLOW_MS, easing = FastOutSlowInEasing),
+                            initialOffsetX = { inDir * it / 7 },
+                        ) + fadeIn(tween(240, delayMillis = 70))
+                        ) togetherWith (
+                        slideOutHorizontally(
+                            animationSpec = tween(ClockMotion.MEDIUM_MS, easing = FastOutSlowInEasing),
+                            targetOffsetX = { -inDir * it / 9 },
+                        ) + fadeOut(tween(170))
+                        )
+                },
+                label = "clock-tab",
+            ) { tab ->
+                stateHolder.SaveableStateProvider(tab.name) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding(),
+                    ) {
+                        when (tab) {
+                            ClockTab.ALARM -> AlarmScreen(viewModel = alarmViewModel)
+                            ClockTab.WORLD_CLOCK -> WorldClockScreen(viewModel = worldClockViewModel)
+                            ClockTab.STOPWATCH -> StopwatchScreen(viewModel = stopwatchViewModel)
+                            ClockTab.TIMER -> TimerScreen(viewModel = timerViewModel)
+                        }
+                    }
                 }
             }
 
-            if (!navHidden.value) {
+            AnimatedVisibility(
+                visible = !navHidden.value,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 18.dp),
+                enter = slideInVertically(
+                    animationSpec = tween(ClockMotion.MEDIUM_MS, easing = FastOutSlowInEasing),
+                    initialOffsetY = { it / 2 + 1 },
+                ) + fadeIn(tween(ClockMotion.MEDIUM_MS, delayMillis = 60)),
+                exit = slideOutVertically(
+                    animationSpec = tween(ClockMotion.FAST_MS),
+                    targetOffsetY = { it / 2 + 1 },
+                ) + fadeOut(tween(120)),
+            ) {
                 FloatingCapsuleNav(
                     selected = selectedTab,
                     onSelected = onTabSelected,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 18.dp),
                 )
             }
         }
@@ -117,13 +188,18 @@ private fun FloatingCapsuleNav(
     onSelected: (ClockTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val palette = ClockDesign.palette
+    val haptics = rememberClockHaptics()
+
     Surface(
         modifier = modifier,
         shape = ClockPillShape,
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 12.dp,
+        color = palette.navContainer,
+        contentColor = colors.onSurface,
+        shadowElevation = if (palette.isDark) 0.dp else 16.dp,
         tonalElevation = 0.dp,
+        border = BorderStroke(1.dp, palette.navBorder),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
@@ -132,31 +208,60 @@ private fun FloatingCapsuleNav(
         ) {
             ClockTab.entries.forEach { tab ->
                 val isSelected = tab == selected
-                val contentColor = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                }
+                val interaction = remember(tab) { MutableInteractionSource() }
+                val scale = rememberPressedScale(interaction, pressedScale = 0.9f)
+                val container by animateColorAsState(
+                    targetValue = if (isSelected) palette.navSelectedContainer else Color.Transparent,
+                    animationSpec = tween(ClockMotion.MEDIUM_MS),
+                    label = "nav-container",
+                )
+                val content by animateColorAsState(
+                    targetValue = if (isSelected) colors.primary else colors.onSurface.copy(alpha = 0.55f),
+                    animationSpec = tween(ClockMotion.MEDIUM_MS),
+                    label = "nav-content",
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.08f else 1f,
+                    animationSpec = ClockMotion.spatialSpring(dampingRatio = 0.6f, stiffness = 520f),
+                    label = "nav-icon",
+                )
                 Column(
                     modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
                         .clip(ClockPillShape)
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                        .background(container)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = ripple(bounded = true, color = colors.primary.copy(alpha = 0.2f)),
+                            role = Role.Tab,
+                            onClick = {
+                                if (!isSelected) {
+                                    haptics(ClockHaptic.TICK)
+                                    onSelected(tab)
+                                }
+                            },
                         )
-                        .clickable { onSelected(tab) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 15.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     NavTabIcon(
                         type = tab.icon,
-                        modifier = Modifier.size(22.dp),
-                        tint = contentColor,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            },
+                        tint = content,
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = stringResource(tab.titleRes),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = contentColor,
+                        color = content,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                     )

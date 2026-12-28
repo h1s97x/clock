@@ -17,6 +17,7 @@ jvmTarget = "17"
 compose-activity = { module = "androidx.activity:activity-compose", version.ref = "composeActivity" }
 compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
 compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "composeMaterial3" }
+compose-icons-core = { module = "androidx.compose.material:material-icons-core", version.ref = "compose" }
 compose-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
 compose-uiToolingPreview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "compose" }
 lifecycle-runtime = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
@@ -30,6 +31,7 @@ compose = [
     "compose-activity",
     "compose-foundation",
     "compose-material3",
+    "compose-icons-core",
     "compose-ui",
     "compose-uiToolingPreview",
 ]

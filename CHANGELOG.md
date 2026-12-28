@@ -53,3 +53,30 @@ The format is based on Keep a Changelog.
 ### Removed
 
 - 独立的「首页时钟」页签（ClockScreen），功能并入世界时钟。
+
+## v2.1 — ColorOS 17 视觉与动效精修（未发布）
+
+### Added
+
+- 设计令牌：`ClockTheme.kt` 新增 `ClockPalette`（渐变背景、卡片描边、次要文字、分割线、进度轨道、胶囊导航容器/选中底/阴影、表盘边缘与光晕、输入框底色）与浅色 / 深色两套色板，并显式补齐 Material 3 的 `surfaceContainer*`、`surfaceDim/Bright`、`inverse*`、`surfaceTint`、`scrim` 派生色；统一字阶（`ClockTypography`，12.5–30sp）与大圆角（`ClockCardShape` 26dp / `ClockLargeShape` 30dp / `ClockSmallShape` 16dp / `ClockPillShape`）。
+- 夜间资源：`values/colors.xml` 与 `values-night/colors.xml`、`values-night/themes.xml` 提供启动窗口背景色（浅色 #F2F3F6 / 深色 #0D0F13）与夜间主题。
+- 动效基础 `ui/ClockMotion.kt`：统一时长（150 / 260 / 420 / 520ms）与弹簧参数、按压缩放（`rememberPressedScale`）、触感反馈（`rememberClockHaptics`：CLOCK_TICK / CONTEXT_CLICK / CONFIRM）、`Modifier.clickableWithFeedback`（涟漪 + 缩放 + 触感）。
+- `ui/Ticker.kt`：帧同步时钟状态 `rememberFrameClockState`（在 Canvas 绘制阶段读取，走时只重绘不重组）、单调时钟 `rememberElapsedRealtime`（可暂停），以及对齐整秒的 `rememberWallClockMillis`。
+- 空状态插图组件 `EmptyState`（双层同心圆 + 图标，首次出现淡入 + 弹簧缩放）与可复用动效容器 `AnimatedExpand`。
+
+### Changed
+
+- 底部胶囊导航：悬浮胶囊容器（浅色投影 / 深色描边），选中项底色、文字色与图标缩放（1.08）平滑过渡，按压回弹 0.9 与 CLICK 触感；页签切换为横向滑入 + 淡入（`AnimatedContent`），每个页签用 `rememberSaveableStateHolder` 保留滚动与选中状态；进入详情页时导航下滑淡出。
+- 通用组件：`ZenCard`（26dp 圆角、浅色 1dp 阴影 / 深色 1dp 描边无阴影）、`PrimaryActionButton` / `SecondaryActionButton` / `SmallPillButton`（胶囊、按压 0.96 / 0.93、文字切换淡入缩放）、`ClockFab`（按压 0.88、禁用态容器色渐变）、`SettingsRow`、`PageHeader`（返回键按压 0.86）、`ChoiceDialog`（大圆角、选中项底色/文字色渐变 + 对勾缩放进入）、`InfoDialog`、`ClockSwitch`；所有大数字统一 `clockDigitsStyle` / `TabularNumbers`（等宽数字）。
+- 世界时钟：262dp 模拟表盘重绘（径向渐变表面 + 光晕、60 刻度与 12 粗刻度、1–12 数字、带投影的时针/分针、蓝色秒针 + 光晕 + 配重 + 三层表轴，60fps 秒针扫描）；城市卡片按新组件重排（大号等宽时间、今天/明天/昨天与夏令时 `TagPill`、移除按钮按压 0.82），列表项 `animateItem()`，空列表改用 `EmptyState` 并新增标题「还没有添加城市」。
+- 闹钟：列表卡片与开关、副标题「距离下次响铃还有…」文字淡入切换，列表项增删动画；编辑页时间滚轮（30sp 选中字 + 深色模式适配的选中带）、重复选项胶囊与自定义星期圆形按钮（选中缩放回弹、按压 0.86）、`AnimatedExpand` 展开自定义星期与稍后提醒子项、输入框跟随主题（`editorField` 底色、主色聚焦边框）、保存按钮；设置页统一分组卡片。
+- 全屏响铃页：一次性入场（标题淡入、时间缩放 0.84→1 + 淡入、底部卡片上移 64dp + 淡入），持续动效（光晕呼吸 0.10↔0.22 与两层扩散环循环），88sp 细体等宽时间，稍后提醒 / 关闭按钮加高至 60dp。
+- 秒表：刻度表盘重绘（径向渐变盘面、外圈进度环、60 刻度、5–60 数字、小分钟盘、蓝色扫描指针 + 脉冲）；运行时数字变蓝并随状态缩放，控件按压 0.92 / 0.90 与彩色圆底切换；计次列表逐行入场（淡入 + 上滑 + 展开），最快 / 最慢 `TagPill` 弹性进入，空计次提示。
+- 计时器：滚轮选择器加入选中带、渐隐邻项与逐格 CLOCK_TICK 触感；运行中卡片按状态渐变容器色 / 状态文字 / 数字颜色，进度条平滑推进与暂停降透明，完成后数字呼吸脉冲；预设卡片按压反馈与编辑/删除按钮按压 0.82，列表项 `animateItem()`。
+- 深色模式：全部界面改用色板 / ColorScheme 取色，卡片深色下无阴影改描边，导航容器、输入框、对话框、表盘与选区均提供深色配色。
+
+### Fixed
+
+- 秒表表盘蓝色扫描指针及光晕压住顶部「60」数字：指针改到数字环与刻度之间的空白带（半径 0.785–0.845），收窄光晕并缩小圆点与脉冲半径。
+- 世界时钟「添加城市」搜索框未跟随主题配色：补齐与计时器预设 / 闹钟名称输入框一致的边框色、底色（`editorField`）与光标色。
+- 深色模式下 Material 组件可能露出的默认紫灰派生色：`lightColorScheme` / `darkColorScheme` 显式补齐全部 surface 容器与反色令牌。

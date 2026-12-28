@@ -7,6 +7,8 @@ import com.zenkit.clock.data.AndroidTimeSource
 import com.zenkit.clock.data.ClockRepository
 import com.zenkit.clock.data.SharedPreferencesStore
 import com.zenkit.clock.domain.time.TimeSource
+import com.zenkit.clock.timer.AndroidTimerScheduler
+import com.zenkit.clock.timer.TimerScheduler
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -20,6 +22,8 @@ class AppContainer(context: Context) {
     )
 
     val alarmScheduler: AlarmScheduler = AndroidAlarmScheduler(appContext)
+
+    val timerScheduler: TimerScheduler = AndroidTimerScheduler(appContext)
 
     private companion object {
         const val PREFS_NAME = "zenkit_clock"

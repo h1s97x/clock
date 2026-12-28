@@ -5,7 +5,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -15,24 +14,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.zenkit.clock.navigation.ClockApp
 import com.zenkit.clock.navigation.ClockTab
-import com.zenkit.common.designsystem.ZenKitTheme
+import com.zenkit.clock.ui.theme.ClockTheme
 
 class MainActivity : ComponentActivity() {
-    private var selectedTabOrdinal by mutableIntStateOf(ClockTab.CLOCK.ordinal)
+    private var selectedTabOrdinal by mutableIntStateOf(ClockTab.ALARM.ordinal)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        selectedTabOrdinal = savedInstanceState?.getInt(KEY_TAB, ClockTab.CLOCK.ordinal)
+        selectedTabOrdinal = savedInstanceState?.getInt(KEY_TAB, ClockTab.ALARM.ordinal)
             ?: tabFromIntent(intent)
         setContent {
-            ZenKitTheme(darkTheme = isSystemInDarkTheme()) {
+            ClockTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     ClockApp(
-                        selectedTab = ClockTab.entries.getOrElse(selectedTabOrdinal) { ClockTab.CLOCK },
+                        selectedTab = ClockTab.entries.getOrElse(selectedTabOrdinal) { ClockTab.ALARM },
                         onTabSelected = { selectedTabOrdinal = it.ordinal },
                     )
                 }
@@ -43,7 +42,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // A notification tap carries EXTRA_TAB to jump straight to the alarm tab.
+        // A notification tap carries EXTRA_TAB to jump straight to the matching tab.
         if (intent.hasExtra(EXTRA_TAB)) {
             selectedTabOrdinal = tabFromIntent(intent)
         }
@@ -55,13 +54,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun tabFromIntent(intent: Intent?): Int {
-        val fallback = ClockTab.CLOCK.ordinal
+        val fallback = ClockTab.ALARM.ordinal
         val raw = intent?.getIntExtra(EXTRA_TAB, fallback) ?: fallback
         return raw.coerceIn(0, ClockTab.entries.size - 1)
     }
 
     companion object {
         const val EXTRA_TAB = "extra_tab"
+        const val TAB_ALARM = 0
+        const val TAB_WORLD = 1
+        const val TAB_STOPWATCH = 2
+        const val TAB_TIMER = 3
         private const val KEY_TAB = "key_selected_tab"
     }
 }

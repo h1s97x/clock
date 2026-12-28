@@ -1,6 +1,10 @@
 package com.zenkit.clock.ui
 
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -9,27 +13,35 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.abs
 
 /**
  * Vertical scroll-wheel selector: the centered row is the selected value.
- * Three rows are visible (one above, the selection, one below) with a snapping fling.
+ * Three rows are visible (one above, the selection, one below) with a snapping fling,
+ * a soft selection band, fading neighbours and a clock-tick haptic on every step.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -57,6 +69,7 @@ fun WheelPicker(
     val state = rememberLazyListState(initialFirstVisibleItemIndex = clampedInitial)
     val fling = rememberSnapFlingBehavior(lazyListState = state)
     val itemHeightPx = with(LocalDensity.current) { itemHeight.toPx() }
+    val view = LocalView.current
 
     val selectedIndex by remember {
         derivedStateOf {
@@ -71,32 +84,67 @@ fun WheelPicker(
         snapshotFlow { selectedIndex }.distinctUntilChanged().collect { onSelected(it) }
     }
 
+    // Tick haptic whenever the wheel settles on a new value (skips the initial position).
+    var hapticIndex by remember { mutableIntStateOf(clampedInitial) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex != hapticIndex) {
+            hapticIndex = selectedIndex
+            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        }
+    }
+
     val colors = MaterialTheme.colorScheme
-    LazyColumn(
-        state = state,
-        flingBehavior = fling,
+    Box(
         modifier = modifier
             .height(itemHeight * 3)
             .width(width),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
-        item(key = "top_spacer") { Spacer(Modifier.height(itemHeight)) }
-        items(count) { index ->
-            val selected = index == selectedIndex
-            Box(
-                modifier = Modifier
-                    .height(itemHeight)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = format(index),
-                    style = if (selected) selectedTextStyle else unselectedTextStyle,
-                    color = if (selected) colors.onSurface else colors.onSurface.copy(alpha = 0.30f),
-                    maxLines = 1,
+        // Selection band behind the centred row.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(itemHeight)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.primary.copy(alpha = 0.07f)),
+        )
+        LazyColumn(
+            state = state,
+            flingBehavior = fling,
+            modifier = Modifier
+                .height(itemHeight * 3)
+                .width(width),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            item(key = "top_spacer") { Spacer(Modifier.height(itemHeight)) }
+            items(count) { index ->
+                val selected = index == selectedIndex
+                val distance = abs(index - selectedIndex)
+                val alpha by animateFloatAsState(
+                    targetValue = when (distance) {
+                        0 -> 1f
+                        1 -> 0.36f
+                        else -> 0.16f
+                    },
+                    animationSpec = tween(160),
+                    label = "wheel-alpha",
                 )
+                Box(
+                    modifier = Modifier
+                        .height(itemHeight)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = format(index),
+                        modifier = Modifier.graphicsLayer { this.alpha = alpha },
+                        style = if (selected) selectedTextStyle else unselectedTextStyle,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                    )
+                }
             }
+            item(key = "bottom_spacer") { Spacer(Modifier.height(itemHeight)) }
         }
-        item(key = "bottom_spacer") { Spacer(Modifier.height(itemHeight)) }
     }
 }

@@ -3,10 +3,12 @@ package com.zenkit.clock.ui
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import kotlinx.coroutines.delay
 
 /**
@@ -30,6 +32,26 @@ fun rememberWallClockMillis(intervalMs: Long = 1_000L): Long {
     }
     return now
 }
+
+/**
+ * Wall clock refreshed on every display frame, exposed as state so it can be read only inside a
+ * draw lambda (`Canvas { nowState.longValue }`) — the 60 fps updates then invalidate drawing
+ * instead of recomposing.
+ */
+@Composable
+fun rememberFrameClockState(): State<Long> {
+    val state = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameMillis { state.longValue = System.currentTimeMillis() }
+        }
+    }
+    return state
+}
+
+/** Wall clock refreshed on every display frame (recomposes the caller; prefer [rememberFrameClockState] in Canvas). */
+@Composable
+fun rememberFrameClockMillis(): Long = rememberFrameClockState().value
 
 /**
  * Ticking monotonic clock for the stopwatch. Stops updating while [active] is false

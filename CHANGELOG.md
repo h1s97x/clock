@@ -40,6 +40,10 @@ The format is based on Keep a Changelog.
 - 状态编码 v2：计时器带名称、闹钟带 v2 新字段、预设列表、设置；兼容读取 MVP 的 v1 数据。
 - 新增节假日、节假日闹钟、响铃 / 稍后提醒、v2 编解码、预设与设置 ViewModel 等测试，共 127 个 JVM 单测。
 
+### Changed
+
+- 接入 ZenKit v1 统一应用图标（主色 #5B5FE6 靛蓝表盘）：Adaptive Icon 前景 / 背景层（`mipmap-xxxhdpi/ic_launcher_foreground.png`、`ic_launcher_background.png`）+ `mipmap-anydpi-v26/ic_launcher.xml` / `ic_launcher_round.xml`，并以完整图标生成 mdpi–xxxhdpi 传统 `ic_launcher.png` 兜底；`AndroidManifest` 设置 `android:icon` / `android:roundIcon`。
+
 ### Fixed
 
 - 计时器页中运行中的计时器与预设共用 LazyColumn 且 id 起始相同导致 key 冲突崩溃（key 加 `timer-` / `preset-` 前缀）。

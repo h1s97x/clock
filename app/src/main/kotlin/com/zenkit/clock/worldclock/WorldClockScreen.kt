@@ -1,7 +1,8 @@
 package com.zenkit.clock.worldclock
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,10 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,12 +35,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,14 +56,26 @@ import com.zenkit.clock.domain.time.WorldClock
 import com.zenkit.clock.ui.ActionIcon
 import com.zenkit.clock.ui.ActionIconType
 import com.zenkit.clock.ui.ClockFab
+import com.zenkit.clock.ui.ClockHaptic
+import com.zenkit.clock.ui.ClockMotion
+import com.zenkit.clock.ui.EmptyState
+import com.zenkit.clock.ui.NavIconType
+import com.zenkit.clock.ui.NavTabIcon
+import com.zenkit.clock.ui.ScreenTitle
 import com.zenkit.clock.ui.TabularNumbers
 import com.zenkit.clock.ui.TagPill
 import com.zenkit.clock.ui.ZenCard
+import com.zenkit.clock.ui.clickableWithFeedback
 import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.mutedContentColor
 import com.zenkit.clock.ui.offsetMinutesText
+import com.zenkit.clock.ui.rememberClockHaptics
+import com.zenkit.clock.ui.rememberFrameClockState
+import com.zenkit.clock.ui.rememberPressedScale
 import com.zenkit.clock.ui.rememberWallClockMillis
-import com.zenkit.clock.ui.theme.ClockCardShape
+import com.zenkit.clock.ui.theme.ClockDesign
+import com.zenkit.clock.ui.theme.ClockLargeShape
+import com.zenkit.clock.ui.theme.ClockSmallShape
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -78,16 +97,14 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 130.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item {
-                Text(
+            item(key = "title") {
+                ScreenTitle(
                     text = stringResource(R.string.tab_world_clock),
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
                 )
             }
-            item {
-                DialCard(nowMillis = now, localZoneId = localZoneId, localDate = localDate)
+            item(key = "dial") {
+                DialCard(localZoneId = localZoneId, localDate = localDate)
             }
             items(zoneIds, key = { it }) { zoneId ->
                 CityCard(
@@ -95,18 +112,24 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
                     nowMillis = now,
                     localZoneId = localZoneId,
                     onRemove = { viewModel.removeCity(zoneId) },
+                    modifier = Modifier.animateItem(),
                 )
             }
             if (zoneIds.isEmpty()) {
-                item {
-                    Text(
-                        text = stringResource(R.string.world_empty_list),
+                item(key = "empty") {
+                    EmptyState(
+                        icon = {
+                            NavTabIcon(
+                                type = NavIconType.WORLD,
+                                modifier = Modifier.size(32.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        title = stringResource(R.string.world_empty_title),
+                        subtitle = stringResource(R.string.world_empty_list),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 24.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = mutedContentColor(),
-                        textAlign = TextAlign.Center,
+                            .padding(top = 36.dp, bottom = 24.dp, start = 24.dp, end = 24.dp),
                     )
                 }
             }
@@ -136,16 +159,16 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
 }
 
 @Composable
-private fun DialCard(nowMillis: Long, localZoneId: String, localDate: LocalDate) {
+private fun DialCard(localZoneId: String, localDate: LocalDate) {
     ZenCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 20.dp, horizontal = 16.dp),
+                .padding(vertical = 22.dp, horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AnalogClock(nowMillis = nowMillis, modifier = Modifier.size(250.dp))
-            Spacer(Modifier.height(14.dp))
+            AnalogClock(modifier = Modifier.size(262.dp))
+            Spacer(Modifier.height(16.dp))
             Text(
                 text = "${TimeFormat.zoneDisplayTitle(localZoneId)} | ${TimeFormat.formatShortDate(localDate)} ${TimeFormat.weekdayShort(localDate.dayOfWeek)}",
                 style = MaterialTheme.typography.bodyLarge,
@@ -157,14 +180,22 @@ private fun DialCard(nowMillis: Long, localZoneId: String, localDate: LocalDate)
     }
 }
 
+/**
+ * Analog clock with a soft radial face, layered hands and a 60 fps sweep second hand.
+ * The frame ticker is read inside the draw lambda so the clock never recomposes while ticking.
+ */
 @Composable
-fun AnalogClock(nowMillis: Long, modifier: Modifier = Modifier) {
+fun AnalogClock(modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val palette = ClockDesign.palette
     val zone = remember { ZoneId.systemDefault() }
+    val nowState = rememberFrameClockState()
     val tickColor = colors.onSurface
     val secondColor = colors.primary
+    val numeralColor = tickColor.copy(alpha = 0.84f).toArgb()
 
     Canvas(modifier = modifier) {
+        val nowMillis = nowState.value
         val radius = size.minDimension / 2f
         val center = Offset(size.width / 2f, size.height / 2f)
         val zoned = Instant.ofEpochMilli(nowMillis).atZone(zone)
@@ -172,18 +203,32 @@ fun AnalogClock(nowMillis: Long, modifier: Modifier = Modifier) {
         val minutes = zoned.minute + seconds / 60f
         val hours = (zoned.hour % 12) + minutes / 60f
 
-        // Face and outer rim
-        drawCircle(color = colors.surface, radius = radius, center = center)
+        // Soft halo, then the domed face with a top-left light source.
+        drawCircle(color = palette.dialHalo, radius = radius, center = center)
+        val faceR = radius * 0.955f
         drawCircle(
-            color = colors.primary.copy(alpha = 0.05f),
-            radius = radius * 0.94f,
+            brush = Brush.radialGradient(
+                colors = listOf(colors.surface, palette.dialFaceEdge),
+                center = Offset(center.x - faceR * 0.28f, center.y - faceR * 0.32f),
+                radius = faceR * 1.55f,
+            ),
+            radius = faceR,
             center = center,
         )
+
+        // Outer rim: a light hairline that reads well on both themes.
         drawCircle(
-            color = colors.outlineVariant,
-            radius = radius - 1.dp.toPx(),
+            color = tickColor.copy(alpha = 0.10f),
+            radius = faceR - 0.75.dp.toPx(),
             center = center,
-            style = Stroke(width = 2.dp.toPx()),
+            style = Stroke(width = 1.5.dp.toPx()),
+        )
+        // Inner hairline ring that frames the numerals.
+        drawCircle(
+            color = tickColor.copy(alpha = 0.055f),
+            radius = faceR * 0.90f,
+            center = center,
+            style = Stroke(width = 1.dp.toPx()),
         )
 
         // Minute ticks (60) and thicker hour ticks (12)
@@ -191,13 +236,13 @@ fun AnalogClock(nowMillis: Long, modifier: Modifier = Modifier) {
             val angle = Math.toRadians(i * 6.0 - 90.0)
             val dir = Offset(cos(angle).toFloat(), sin(angle).toFloat())
             val isMajor = i % 5 == 0
-            val inner = radius * if (isMajor) 0.845f else 0.885f
-            val outer = radius * 0.935f
+            val inner = faceR * if (isMajor) 0.795f else 0.845f
+            val outer = faceR * 0.885f
             drawLine(
-                color = tickColor.copy(alpha = if (isMajor) 0.62f else 0.28f),
+                color = tickColor.copy(alpha = if (isMajor) 0.72f else 0.24f),
                 start = center + dir * inner,
                 end = center + dir * outer,
-                strokeWidth = if (isMajor) 2.4.dp.toPx() else 1.4.dp.toPx(),
+                strokeWidth = if (isMajor) 2.6.dp.toPx() else 1.2.dp.toPx(),
                 cap = StrokeCap.Round,
             )
         }
@@ -206,14 +251,14 @@ fun AnalogClock(nowMillis: Long, modifier: Modifier = Modifier) {
         val numeralPaint = android.graphics.Paint().apply {
             isAntiAlias = true
             textAlign = android.graphics.Paint.Align.CENTER
-            textSize = 15.sp.toPx()
-            color = tickColor.copy(alpha = 0.86f).toArgb()
+            textSize = 16.sp.toPx()
+            color = numeralColor
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
         for (h in 1..12) {
             val angle = Math.toRadians(h * 30.0 - 90.0)
-            val x = center.x + (cos(angle) * radius * 0.715f).toFloat()
-            val y = center.y + (sin(angle) * radius * 0.715f).toFloat()
+            val x = center.x + (cos(angle) * faceR * 0.665f).toFloat()
+            val y = center.y + (sin(angle) * faceR * 0.665f).toFloat()
             drawContext.canvas.nativeCanvas.drawText(
                 h.toString(),
                 x,
@@ -222,40 +267,73 @@ fun AnalogClock(nowMillis: Long, modifier: Modifier = Modifier) {
             )
         }
 
-        // Hour hand
+        // Hour hand: short counterweight + tapered bar, soft drop shadow underneath.
         val hourAngle = Math.toRadians(hours / 12.0 * 360.0 - 90.0)
         val hourDir = Offset(cos(hourAngle).toFloat(), sin(hourAngle).toFloat())
+        val hourStart = center - hourDir * (faceR * 0.11f)
+        val hourEnd = center + hourDir * (faceR * 0.44f)
+        drawLine(
+            color = tickColor.copy(alpha = 0.10f),
+            start = hourStart + Offset(0f, 2.dp.toPx()),
+            end = hourEnd + Offset(0f, 2.dp.toPx()),
+            strokeWidth = 5.6.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
         drawLine(
             color = tickColor,
-            start = center - hourDir * (radius * 0.10f),
-            end = center + hourDir * (radius * 0.46f),
-            strokeWidth = 5.5.dp.toPx(),
+            start = hourStart,
+            end = hourEnd,
+            strokeWidth = 5.6.dp.toPx(),
             cap = StrokeCap.Round,
         )
 
         // Minute hand
         val minuteAngle = Math.toRadians(minutes / 60.0 * 360.0 - 90.0)
         val minuteDir = Offset(cos(minuteAngle).toFloat(), sin(minuteAngle).toFloat())
+        val minuteStart = center - minuteDir * (faceR * 0.13f)
+        val minuteEnd = center + minuteDir * (faceR * 0.65f)
+        drawLine(
+            color = tickColor.copy(alpha = 0.10f),
+            start = minuteStart + Offset(0f, 2.dp.toPx()),
+            end = minuteEnd + Offset(0f, 2.dp.toPx()),
+            strokeWidth = 3.8.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
         drawLine(
             color = tickColor,
-            start = center - minuteDir * (radius * 0.12f),
-            end = center + minuteDir * (radius * 0.68f),
-            strokeWidth = 3.6.dp.toPx(),
+            start = minuteStart,
+            end = minuteEnd,
+            strokeWidth = 3.8.dp.toPx(),
             cap = StrokeCap.Round,
         )
 
-        // Blue second hand with a short tail
+        // Blue second hand: glow + crisp line + tail counterweight + layered hub.
         val secondAngle = Math.toRadians(seconds / 60.0 * 360.0 - 90.0)
         val secondDir = Offset(cos(secondAngle).toFloat(), sin(secondAngle).toFloat())
+        val secondStart = center - secondDir * (faceR * 0.19f)
+        val secondEnd = center + secondDir * (faceR * 0.78f)
         drawLine(
-            color = secondColor,
-            start = center - secondDir * (radius * 0.16f),
-            end = center + secondDir * (radius * 0.80f),
-            strokeWidth = 2.dp.toPx(),
+            color = secondColor.copy(alpha = 0.16f),
+            start = secondStart,
+            end = secondEnd,
+            strokeWidth = 6.dp.toPx(),
             cap = StrokeCap.Round,
         )
-        drawCircle(color = secondColor, radius = 5.dp.toPx(), center = center)
-        drawCircle(color = colors.surface, radius = 2.2.dp.toPx(), center = center)
+        drawLine(
+            color = secondColor,
+            start = secondStart,
+            end = secondEnd,
+            strokeWidth = 2.1.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+        drawCircle(
+            color = secondColor,
+            radius = 3.4.dp.toPx(),
+            center = center - secondDir * (faceR * 0.15f),
+        )
+        drawCircle(color = secondColor, radius = 6.5.dp.toPx(), center = center)
+        drawCircle(color = colors.surface, radius = 2.8.dp.toPx(), center = center)
+        drawCircle(color = secondColor, radius = 1.3.dp.toPx(), center = center)
     }
 }
 
@@ -265,6 +343,7 @@ private fun CityCard(
     nowMillis: Long,
     localZoneId: String,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val offset = WorldClock.offsetMinutesBetween(localZoneId, zoneId, nowMillis)
@@ -276,8 +355,11 @@ private fun CityCard(
         -1 -> stringResource(R.string.world_yesterday)
         else -> TimeFormat.formatShortDate(WorldClock.dateAt(nowMillis, zoneId))
     }
+    val haptics = rememberClockHaptics()
+    val closeInteraction = remember { MutableInteractionSource() }
+    val closeScale = rememberPressedScale(closeInteraction, pressedScale = 0.82f)
 
-    ZenCard {
+    ZenCard(modifier = modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -320,7 +402,17 @@ private fun CityCard(
                 color = colors.onSurface,
                 maxLines = 1,
             )
-            IconButton(onClick = onRemove) {
+            IconButton(
+                onClick = {
+                    haptics(ClockHaptic.CLICK)
+                    onRemove()
+                },
+                interactionSource = closeInteraction,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = closeScale
+                    scaleY = closeScale
+                },
+            ) {
                 ActionIcon(
                     type = ActionIconType.CLOSE,
                     modifier = Modifier.size(16.dp),
@@ -339,6 +431,7 @@ private fun AddCityDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = ClockDesign.palette
     var query by remember { mutableStateOf("") }
     val nowMillis = remember { System.currentTimeMillis() }
     val results = remember(query, existing) { CityCatalog.search(query, existing) }
@@ -346,11 +439,12 @@ private fun AddCityDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        shape = ClockCardShape,
+        containerColor = palette.card,
+        shape = ClockLargeShape,
         title = {
             Text(
                 text = stringResource(R.string.world_add_title),
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
         },
@@ -362,6 +456,14 @@ private fun AddCityDialog(
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text(stringResource(R.string.world_search_hint)) },
                     singleLine = true,
+                    shape = ClockSmallShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outlineVariant,
+                        focusedContainerColor = palette.editorField,
+                        unfocusedContainerColor = palette.editorField,
+                        cursorColor = colors.primary,
+                    ),
                 )
                 Spacer(Modifier.height(10.dp))
                 when {
@@ -374,11 +476,19 @@ private fun AddCityDialog(
                     ) {
                         items(results, key = { it.zoneId }) { city ->
                             val offset = WorldClock.offsetMinutesBetween(localZoneId, city.zoneId, nowMillis)
+                            val interaction = remember(city.zoneId) { MutableInteractionSource() }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onAdd(city.zoneId) }
-                                    .padding(vertical = 11.dp),
+                                    .animateItem()
+                                    .clip(ClockSmallShape)
+                                    .clickableWithFeedback(
+                                        interactionSource = interaction,
+                                        pressedScale = 0.98f,
+                                        haptic = ClockHaptic.TICK,
+                                        role = Role.Button,
+                                    ) { onAdd(city.zoneId) }
+                                    .padding(horizontal = 10.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -400,6 +510,20 @@ private fun AddCityDialog(
                                     style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
                                     color = mutedContentColor(),
                                 )
+                                Spacer(Modifier.width(10.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.primary.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ActionIcon(
+                                        type = ActionIconType.PLUS,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = colors.primary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -407,7 +531,10 @@ private fun AddCityDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                interactionSource = remember { MutableInteractionSource() },
+            ) {
                 Text(text = stringResource(R.string.action_cancel))
             }
         },

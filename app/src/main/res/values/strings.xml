@@ -21,7 +21,8 @@
     <string name="world_search_hint">搜索城市或时区</string>
     <string name="world_no_result">没有找到匹配的城市</string>
     <string name="world_all_added">已添加全部城市</string>
-    <string name="world_empty_list">还没有添加城市，点击右下角按钮添加世界时钟</string>
+    <string name="world_empty_title">还没有添加城市</string>
+    <string name="world_empty_list">点击右下角按钮，添加你想关注的城市时间</string>
     <string name="world_remove">移除%1$s</string>
     <string name="world_same_as_local">与本地时间相同</string>
     <string name="world_faster">比本地早 %1$s</string>

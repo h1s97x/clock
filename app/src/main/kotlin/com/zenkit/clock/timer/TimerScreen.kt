@@ -1,7 +1,19 @@
 package com.zenkit.clock.timer
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,8 +33,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,11 +50,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,17 +70,26 @@ import com.zenkit.clock.domain.time.TimerPreset
 import com.zenkit.clock.ui.ActionIcon
 import com.zenkit.clock.ui.ActionIconType
 import com.zenkit.clock.ui.ClockFab
+import com.zenkit.clock.ui.ClockHaptic
+import com.zenkit.clock.ui.ClockMotion
+import com.zenkit.clock.ui.ScreenTitle
 import com.zenkit.clock.ui.SmallPillButton
 import com.zenkit.clock.ui.TabularNumbers
 import com.zenkit.clock.ui.TimerAlert
 import com.zenkit.clock.ui.WheelPicker
 import com.zenkit.clock.ui.ZenCard
+import com.zenkit.clock.ui.clickableWithFeedback
 import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.durationMillisText
 import com.zenkit.clock.ui.mutedContentColor
+import com.zenkit.clock.ui.rememberClockHaptics
+import com.zenkit.clock.ui.rememberPressedScale
 import com.zenkit.clock.ui.rememberWallClockMillis
 import com.zenkit.clock.ui.theme.ClockCardShape
+import com.zenkit.clock.ui.theme.ClockDesign
+import com.zenkit.clock.ui.theme.ClockLargeShape
 import com.zenkit.clock.ui.theme.ClockPillShape
+import com.zenkit.clock.ui.theme.ClockSmallShape
 
 private data class PresetDraft(
     val id: Long,
@@ -103,6 +129,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
     var seconds by rememberSaveable { mutableIntStateOf(0) }
     val totalMillis = (hours * 3600L + minutes * 60L + seconds) * 1000L
     var presetDraft by remember { mutableStateOf<PresetDraft?>(null) }
+    val haptics = rememberClockHaptics()
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -110,17 +137,15 @@ fun TimerScreen(viewModel: TimerViewModel) {
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 130.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item {
-                Text(
+            item(key = "title") {
+                ScreenTitle(
                     text = stringResource(R.string.timer_title),
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
                 )
             }
 
             if (timers.isNotEmpty()) {
-                item {
+                item(key = "timers-header") {
                     Text(
                         text = stringResource(R.string.timer_background_section),
                         modifier = Modifier.padding(start = 4.dp),
@@ -139,12 +164,13 @@ fun TimerScreen(viewModel: TimerViewModel) {
                         onResume = { viewModel.resume(timer.id) },
                         onRestart = { viewModel.restart(timer.id) },
                         onClose = { viewModel.remove(timer.id) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
 
             // Duration wheel picker
-            item {
+            item(key = "wheels") {
                 ZenCard {
                     Column(
                         modifier = Modifier
@@ -188,7 +214,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
             }
 
             // Presets header
-            item {
+            item(key = "presets-header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -198,14 +224,15 @@ fun TimerScreen(viewModel: TimerViewModel) {
                     Text(
                         text = stringResource(R.string.timer_presets_title),
                         modifier = Modifier.weight(1f),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     TextButton(
                         onClick = {
+                            haptics(ClockHaptic.CLICK)
                             presetDraft = PresetDraft(id = 0L, name = "", hours = 0, minutes = 10, seconds = 0)
                         },
+                        interactionSource = remember { MutableInteractionSource() },
                     ) {
                         Text(
                             text = stringResource(R.string.timer_preset_add),
@@ -217,7 +244,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
             }
 
             if (presets.isEmpty()) {
-                item {
+                item(key = "presets-empty") {
                     Text(
                         text = stringResource(R.string.timer_preset_empty),
                         modifier = Modifier
@@ -225,7 +252,6 @@ fun TimerScreen(viewModel: TimerViewModel) {
                             .padding(vertical = 12.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = mutedContentColor(),
-                        textAlign = TextAlign.Center,
                     )
                 }
             } else {
@@ -244,6 +270,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
                             )
                         },
                         onDelete = { viewModel.deletePreset(preset.id) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
@@ -313,8 +340,11 @@ private fun ActiveTimerCard(
     onResume: () -> Unit,
     onRestart: () -> Unit,
     onClose: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = ClockDesign.palette
+    val haptics = rememberClockHaptics()
     val state = timer.state
     val status = state.status
     val remaining = Countdown.remaining(state, nowMillis)
@@ -329,17 +359,59 @@ private fun ActiveTimerCard(
             CountdownState.Status.FINISHED -> R.string.timer_status_finished
         },
     )
-    val statusColor = when (status) {
-        CountdownState.Status.RUNNING, CountdownState.Status.FINISHED -> colors.primary
-        else -> mutedContentColor()
-    }
-    val digitsColor = when (status) {
-        CountdownState.Status.FINISHED -> colors.primary
-        CountdownState.Status.PAUSED -> colors.onSurface.copy(alpha = 0.55f)
-        else -> colors.onSurface
+
+    // Smooth hand-off between states: card tint, digits colour and the progress fill all ease.
+    val container by animateColorAsState(
+        targetValue = if (status == CountdownState.Status.FINISHED) {
+            lerp(colors.surface, colors.primaryContainer, if (palette.isDark) 0.42f else 0.6f)
+        } else {
+            colors.surface
+        },
+        animationSpec = tween(ClockMotion.SLOW_MS),
+        label = "timer-card",
+    )
+    val statusColor by animateColorAsState(
+        targetValue = when (status) {
+            CountdownState.Status.RUNNING, CountdownState.Status.FINISHED -> colors.primary
+            else -> mutedContentColor()
+        },
+        animationSpec = tween(ClockMotion.MEDIUM_MS),
+        label = "timer-status",
+    )
+    val digitsColor by animateColorAsState(
+        targetValue = when (status) {
+            CountdownState.Status.FINISHED -> colors.primary
+            CountdownState.Status.PAUSED -> colors.onSurface.copy(alpha = 0.55f)
+            else -> colors.onSurface
+        },
+        animationSpec = tween(ClockMotion.MEDIUM_MS),
+        label = "timer-digits",
+    )
+    val progress by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = tween(180, easing = LinearEasing),
+        label = "timer-progress",
+    )
+    val barAlpha by animateFloatAsState(
+        targetValue = if (status == CountdownState.Status.PAUSED) 0.45f else 1f,
+        animationSpec = tween(ClockMotion.MEDIUM_MS),
+        label = "timer-bar-alpha",
+    )
+    // Gentle breathing on the digits while the finished state waits to be acknowledged.
+    val infinite = rememberInfiniteTransition(label = "timer-finished-pulse")
+    val pulse = infinite.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "timer-pulse-value",
+    )
+    val barBrush = if (status == CountdownState.Status.PAUSED) {
+        Brush.horizontalGradient(listOf(colors.primary, colors.primary))
+    } else {
+        Brush.horizontalGradient(listOf(colors.primary, colors.secondary))
     }
 
-    ZenCard {
+    ZenCard(modifier = modifier, containerColor = container) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -357,16 +429,25 @@ private fun ActiveTimerCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = statusColor,
-                        maxLines = 1,
-                    )
+                    AnimatedContent(
+                        targetState = statusText,
+                        transitionSpec = { fadeIn(tween(ClockMotion.FAST_MS)) togetherWith fadeOut(tween(90)) },
+                        label = "timer-status-text",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = statusColor,
+                            maxLines = 1,
+                        )
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = TimeFormat.formatCountdown(remaining),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = if (status == CountdownState.Status.FINISHED) pulse.value else 1f
+                    },
                     style = clockDigitsStyle(38, FontWeight.W300),
                     color = digitsColor,
                     maxLines = 1,
@@ -381,13 +462,14 @@ private fun ActiveTimerCard(
                     .clip(ClockPillShape)
                     .background(colors.onSurface.copy(alpha = 0.08f)),
             ) {
-                if (fraction > 0f) {
+                if (progress > 0f) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(fraction)
+                            .fillMaxWidth(progress)
                             .fillMaxHeight()
+                            .graphicsLayer { alpha = barAlpha }
                             .clip(ClockPillShape)
-                            .background(if (status == CountdownState.Status.PAUSED) colors.primary.copy(alpha = 0.45f) else colors.primary),
+                            .background(barBrush),
                     )
                 }
             }
@@ -397,7 +479,13 @@ private fun ActiveTimerCard(
                     .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onClose) {
+                TextButton(
+                    onClick = {
+                        haptics(ClockHaptic.CLICK)
+                        onClose()
+                    },
+                    interactionSource = remember { MutableInteractionSource() },
+                ) {
                     Text(
                         text = stringResource(
                             if (status == CountdownState.Status.FINISHED) R.string.timer_finished_close else R.string.timer_delete,
@@ -439,12 +527,26 @@ private fun PresetRow(
     onStart: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptics = rememberClockHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val editInteraction = remember { MutableInteractionSource() }
+    val deleteInteraction = remember { MutableInteractionSource() }
+    val editScale = rememberPressedScale(editInteraction, pressedScale = 0.82f)
+    val deleteScale = rememberPressedScale(deleteInteraction, pressedScale = 0.82f)
+
     ZenCard(
-        modifier = Modifier
+        modifier = modifier
             .clip(ClockCardShape)
-            .clickable(onClick = onStart),
+            .clickableWithFeedback(
+                interactionSource = interaction,
+                pressedScale = 0.985f,
+                haptic = ClockHaptic.TICK,
+                role = Role.Button,
+                onClick = onStart,
+            ),
     ) {
         Row(
             modifier = Modifier
@@ -464,18 +566,38 @@ private fun PresetRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = durationMillisText(preset.durationMillis),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.merge(TabularNumbers),
                     color = mutedContentColor(),
                 )
             }
-            IconButton(onClick = onEdit) {
+            IconButton(
+                onClick = {
+                    haptics(ClockHaptic.CLICK)
+                    onEdit()
+                },
+                interactionSource = editInteraction,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = editScale
+                    scaleY = editScale
+                },
+            ) {
                 ActionIcon(
                     type = ActionIconType.EDIT,
                     modifier = Modifier.size(18.dp),
                     tint = mutedContentColor(),
                 )
             }
-            IconButton(onClick = onDelete) {
+            IconButton(
+                onClick = {
+                    haptics(ClockHaptic.CLICK)
+                    onDelete()
+                },
+                interactionSource = deleteInteraction,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = deleteScale
+                    scaleY = deleteScale
+                },
+            ) {
                 ActionIcon(
                     type = ActionIconType.DELETE,
                     modifier = Modifier.size(18.dp),
@@ -493,6 +615,7 @@ private fun PresetEditorDialog(
     onSave: (name: String, durationMillis: Long, id: Long) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val palette = ClockDesign.palette
     var name by remember(draft) { mutableStateOf(draft.name) }
     var hours by remember(draft) { mutableIntStateOf(draft.hours) }
     var minutes by remember(draft) { mutableIntStateOf(draft.minutes) }
@@ -513,13 +636,14 @@ private fun PresetEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        shape = ClockCardShape,
+        containerColor = palette.card,
+        shape = ClockLargeShape,
         title = {
             Text(
                 text = stringResource(
                     if (draft.id == 0L) R.string.timer_preset_create_title else R.string.timer_preset_edit_title,
                 ),
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
         },
@@ -532,6 +656,14 @@ private fun PresetEditorDialog(
                     label = { Text(stringResource(R.string.timer_preset_name)) },
                     placeholder = { Text(stringResource(R.string.timer_preset_name_hint)) },
                     singleLine = true,
+                    shape = ClockSmallShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outlineVariant,
+                        focusedContainerColor = palette.editorField,
+                        unfocusedContainerColor = palette.editorField,
+                        cursorColor = colors.primary,
+                    ),
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(
@@ -605,6 +737,7 @@ private fun PresetEditorDialog(
             TextButton(
                 onClick = { if (valid) onSave(name.trim(), totalMillis, draft.id) },
                 enabled = valid,
+                interactionSource = remember { MutableInteractionSource() },
             ) {
                 Text(
                     text = stringResource(R.string.action_save),
@@ -613,7 +746,10 @@ private fun PresetEditorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                interactionSource = remember { MutableInteractionSource() },
+            ) {
                 Text(text = stringResource(R.string.action_cancel))
             }
         },

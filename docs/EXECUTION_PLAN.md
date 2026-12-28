@@ -17,22 +17,22 @@
 
 ## P2 — Design system & shell
 
-- [ ] 接入 `zenkit-common:designsystem`
-- [ ] 统一 TopBar / Card / SettingRow / Dialog
-- [ ] 实现单 Activity + Compose Navigation
+- [x] 接入 `zenkit-common:designsystem`（`ZenKitTheme`、`ZenKitShapes`、`ZenKitTopBar`）
+- [ ] 统一 TopBar / Card / SettingRow / Dialog（TopBar 与 Card 已统一为 `ZenKitTopBar` / `ZenCard`；SettingRow 暂未涉及）
+- [x] 实现单 Activity + Compose 壳（使用轻量 `ClockTab` + `NavigationBar`，未引入 `navigation-compose`）
 
 ## P3 — Features
 
-- [ ] Clock
-- [ ] World Clock
-- [ ] Timer
-- [ ] Stopwatch
+- [x] Clock
+- [x] World Clock
+- [x] Timer（多计时器、预设、进度、到点振动 + 提示音）
+- [x] Stopwatch（计次、最快 / 最慢标记）
 
 ## P4 — Native capabilities
 
-- [ ] AlarmManager
-- [ ] Notification channel
-- [ ] Boot / timezone changed receiver
+- [x] AlarmManager
+- [x] Notification channel
+- [x] Boot / timezone changed receiver
 - [ ] Desktop widget
 
 ## P5 — Release
@@ -40,3 +40,4 @@
 - [ ] zh/en i18n
 - [ ] F-Droid / Google Play metadata
 - [ ] Versioning and changelog automation
+- [ ] 真机 / 模拟器交互与视觉验收

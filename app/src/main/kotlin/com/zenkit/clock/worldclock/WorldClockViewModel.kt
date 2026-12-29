@@ -55,9 +55,12 @@ class WorldClockViewModel(
 
     /** Shifts the city at [zoneId] by [delta] slots (e.g. -1 = up, +1 = down). */
     fun moveCityBy(zoneId: String, delta: Int): Boolean {
-        val index = _zoneIds.value.indexOf(zoneId.trim())
+        val current = _zoneIds.value
+        val index = current.indexOf(zoneId.trim())
         if (index < 0) return false
-        return moveCity(index, index + delta)
+        // Widen before adding so extreme deltas cannot overflow into the opposite direction.
+        val target = (index.toLong() + delta).coerceIn(0L, current.lastIndex.toLong()).toInt()
+        return moveCity(index, target)
     }
 
     private fun update(newValue: List<String>) {

@@ -53,6 +53,17 @@ class WorldClockViewModelEdgeCaseTest {
     }
 
     @Test
+    fun `move city by extreme delta clamps instead of overflowing the index`() {
+        val viewModel = WorldClockViewModel(ClockRepository(InMemoryKeyValueStore()))
+        val original = viewModel.zoneIds.value
+        assertTrue(viewModel.moveCityBy(original[1], Int.MAX_VALUE))
+        assertEquals(listOf(original[0], original[2], original[3], original[1]), viewModel.zoneIds.value)
+        assertFalse(viewModel.moveCityBy(original[1], Int.MAX_VALUE))
+        assertTrue(viewModel.moveCityBy(original[2], Int.MIN_VALUE))
+        assertEquals(listOf(original[2], original[0], original[3], original[1]), viewModel.zoneIds.value)
+    }
+
+    @Test
     fun `base zone trims valid values rejects unknown ids and persists`() {
         val store = InMemoryKeyValueStore()
         val viewModel = WorldClockViewModel(ClockRepository(store))

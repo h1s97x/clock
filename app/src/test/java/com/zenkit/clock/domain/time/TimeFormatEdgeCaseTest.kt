@@ -69,6 +69,13 @@ class TimeFormatEdgeCaseTest {
     }
 
     @Test
+    fun `huge durations format without overflowing rounding or hour parts`() {
+        assertEquals("2562047788015:12:56", TimeFormat.formatCountdown(Long.MAX_VALUE))
+        assertEquals("106751991167 天 7 小时", TimeFormat.formatDistanceToAlarm(Long.MAX_VALUE))
+        assertEquals(DurationParts(Int.MAX_VALUE, 0, 0), TimeFormat.splitDuration((Int.MAX_VALUE.toLong() + 5) * 3_600_000L))
+    }
+
+    @Test
     fun `wall time and zero padding clamp invalid input`() {
         assertEquals("00:00", TimeFormat.formatTime(-1, -1))
         assertEquals("00:00", TimeFormat.formatTime(0, 0))

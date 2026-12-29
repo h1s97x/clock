@@ -66,7 +66,8 @@ object TimeFormat {
     /** Countdown display, rounded up to whole seconds: mm:ss, or h:mm:ss from one hour. */
     fun formatCountdown(millis: Long): String {
         val total = millis.coerceAtLeast(0)
-        val totalSeconds = if (total == 0L) 0L else (total + 999L) / 1000L
+        // Avoid `total + 999` wrapping negative for values near Long.MAX_VALUE.
+        val totalSeconds = if (total == 0L) 0L else (total - 1L) / 1000L + 1L
         val seconds = totalSeconds % 60
         val minutes = (totalSeconds / 60) % 60
         val hours = totalSeconds / 3600
@@ -89,7 +90,7 @@ object TimeFormat {
     fun splitDuration(millis: Long): DurationParts {
         val totalSeconds = millis.coerceAtLeast(0) / 1000
         return DurationParts(
-            hours = (totalSeconds / 3600).toInt(),
+            hours = (totalSeconds / 3600).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             minutes = ((totalSeconds / 60) % 60).toInt(),
             seconds = (totalSeconds % 60).toInt(),
         )
@@ -106,7 +107,8 @@ object TimeFormat {
      */
     fun formatDistanceToAlarm(millis: Long): String {
         val totalMillis = millis.coerceAtLeast(0)
-        val totalMinutes = (totalMillis + 59_999L) / 60_000L
+        // Round up without `totalMillis + 59_999` wrapping negative near Long.MAX_VALUE.
+        val totalMinutes = if (totalMillis == 0L) 0L else (totalMillis - 1L) / 60_000L + 1L
         val days = totalMinutes / (24 * 60)
         val hours = (totalMinutes % (24 * 60)) / 60
         val minutes = totalMinutes % 60

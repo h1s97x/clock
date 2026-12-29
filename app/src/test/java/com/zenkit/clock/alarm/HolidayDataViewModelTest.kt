@@ -5,9 +5,12 @@ import com.zenkit.clock.data.InMemoryKeyValueStore
 import com.zenkit.clock.domain.time.Alarm
 import com.zenkit.clock.domain.time.Alarms
 import com.zenkit.clock.domain.time.ChinaHolidays
+import com.zenkit.clock.domain.time.HolidayDataFormat
 import com.zenkit.clock.testing.FakeAlarmScheduler
 import com.zenkit.clock.testing.FakeTimeSource
 import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.test.Test
@@ -80,6 +83,82 @@ class HolidayDataViewModelTest {
             assertEquals(millis("2026-12-29T08:00:00"), recreated.nextTriggerOf(recreated.alarms.value.single()))
             assertNull(repository.loadCustomHolidayText())
             assertNotNull(recreated.holidayData.value)
+        } finally {
+            ChinaHolidays.setCustomCalendar(null)
+        }
+    }
+
+    @Test
+    fun `holiday import enforces the size limit before parsing and accepts a file at the exact limit`() {
+        try {
+            val store = InMemoryKeyValueStore()
+            val repository = ClockRepository(store)
+            val viewModel = AlarmViewModel(repository, time, scheduler, zone)
+
+            val tooLong = "#" + "a".repeat(HolidayDataFormat.MAX_CHARS)
+            assertFalse(viewModel.importCustomHolidays("big.txt", ByteArrayInputStream(tooLong.toByteArray(Charsets.UTF_8))))
+            assertNull(repository.loadCustomHolidayText())
+            assertNull(viewModel.holidayData.value.customName)
+
+            val line = "2026-12-29 休\n"
+            val exact = "#" + "a".repeat(HolidayDataFormat.MAX_CHARS - line.length - 2) + "\n" + line
+            assertEquals(HolidayDataFormat.MAX_CHARS, exact.length)
+            assertTrue(viewModel.importCustomHolidays("   ", ByteArrayInputStream(exact.toByteArray(Charsets.UTF_8))))
+            assertEquals(HolidayDataFormat.DEFAULT_DISPLAY_NAME, viewModel.holidayData.value.customName)
+            assertEquals(1, viewModel.holidayData.value.offDayCount)
+            assertEquals(line, repository.loadCustomHolidayText()?.takeLast(line.length))
+        } finally {
+            ChinaHolidays.setCustomCalendar(null)
+        }
+    }
+
+    @Test
+    fun `holiday import rejects unreadable streams and keeps existing data and schedules`() {
+        try {
+            val viewModel = AlarmViewModel(ClockRepository(InMemoryKeyValueStore()), time, scheduler, zone)
+            val alarm = viewModel.saveAlarm(
+                Alarm(hour = 8, minute = 0, repeatDays = Alarms.WORKDAYS, skipHolidays = true),
+            )
+            val before = viewModel.nextTriggerOf(alarm)
+            val scheduledBefore = scheduler.scheduled.size
+            val failing = object : InputStream() {
+                private var served = 0
+
+                override fun read(): Int {
+                    if (served >= 4) throw IOException("boom")
+                    served++
+                    return '2'.code
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    if (served >= 4) throw IOException("boom")
+                    val count = minOf(length, 4 - served)
+                    for (i in 0 until count) buffer[offset + i] = '2'.code.toByte()
+                    served += count
+                    return count
+                }
+            }
+
+            assertFalse(viewModel.importCustomHolidays("io.txt", failing))
+            assertNull(viewModel.holidayData.value.customName)
+            assertEquals(before, viewModel.nextTriggerOf(alarm))
+            assertEquals(scheduledBefore, scheduler.scheduled.size)
+        } finally {
+            ChinaHolidays.setCustomCalendar(null)
+        }
+    }
+
+    @Test
+    fun `invalid persisted holiday data is discarded on startup and the bundled calendar is used`() {
+        try {
+            val repository = ClockRepository(InMemoryKeyValueStore())
+            repository.saveCustomHolidayData("not a holiday file", "坏文件")
+            val viewModel = AlarmViewModel(repository, time, scheduler, zone)
+            assertNull(viewModel.holidayData.value.customName)
+            assertEquals(ChinaHolidays.builtin.offDayCount, viewModel.holidayData.value.offDayCount)
+            assertEquals(ChinaHolidays.years.first, viewModel.holidayData.value.startYear)
+            assertNull(repository.loadCustomHolidayText())
+            assertNull(repository.loadCustomHolidayName())
         } finally {
             ChinaHolidays.setCustomCalendar(null)
         }

@@ -193,4 +193,22 @@ class AlarmViewModelTest {
         f.time.nowMillis = mondayMorning() + 3 * 3_600_000L // 12:00 Shanghai
         assertEquals(millis("2026-12-28T23:00:00Z"), viewModel.nextTriggerOf(Alarm(hour = 7, minute = 0)))
     }
+
+    @Test
+    fun `toggle uses the stored alarm so a stale snapshot cannot overwrite later edits`() {
+        val f = fixture()
+        val viewModel = f.viewModel()
+        val original = viewModel.saveAlarm(Alarm(hour = 10, minute = 0, label = "旧名"))
+        viewModel.saveAlarm(original.copy(hour = 11, label = "新名"))
+        f.scheduler.scheduled.clear()
+        f.scheduler.cancelled.clear()
+
+        viewModel.toggle(original, enabled = false)
+
+        val stored = viewModel.alarms.value.single()
+        assertEquals("新名", stored.label)
+        assertEquals(11, stored.hour)
+        assertFalse(stored.enabled)
+        assertEquals(listOf(stored), f.scheduler.cancelled)
+    }
 }

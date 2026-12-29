@@ -66,7 +66,9 @@ class AlarmViewModel(
 
     /** Restores the imported holiday override (if any) so alarm triggers match the persisted data. */
     private fun syncHolidayDataFromRepository() {
-        val parsed = repository.loadCustomHolidayText()?.let { HolidayDataFormat.parse(it) }
+        val stored = repository.loadCustomHolidayText()
+        val parsed = stored?.let { HolidayDataFormat.parse(it) }
+        if (stored != null && parsed == null) repository.clearCustomHolidayData()
         ChinaHolidays.setCustomCalendar(parsed)
         val customName = if (parsed != null) {
             repository.loadCustomHolidayName() ?: HolidayDataFormat.DEFAULT_DISPLAY_NAME
@@ -168,8 +170,8 @@ class AlarmViewModel(
     }
 
     fun toggle(alarm: Alarm, enabled: Boolean) {
-        val updated = alarm.copy(enabled = enabled)
-        if (_alarms.value.none { it.id == updated.id }) return
+        val existing = _alarms.value.firstOrNull { it.id == alarm.id } ?: return
+        val updated = existing.copy(enabled = enabled)
         update(_alarms.value.map { if (it.id == updated.id) updated else it })
         if (!enabled) scheduler.cancelSnooze(updated.id)
         applySchedule(updated)

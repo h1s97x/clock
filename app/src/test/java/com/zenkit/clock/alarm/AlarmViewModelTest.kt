@@ -211,4 +211,22 @@ class AlarmViewModelTest {
         assertFalse(stored.enabled)
         assertEquals(listOf(stored), f.scheduler.cancelled)
     }
+
+    @Test
+    fun `reload picks up background alarm changes and keeps ids increasing`() {
+        val store = InMemoryKeyValueStore()
+        val f = Fixture(store = store, zone = zone)
+        val viewModel = f.viewModel()
+        val alarm = viewModel.saveAlarm(Alarm(hour = 10, minute = 0))
+        // Simulate a receiver firing the one-shot alarm and persisting it disabled.
+        ClockRepository(store).saveAlarms(listOf(alarm.copy(enabled = false)))
+        f.scheduler.cancelled.clear()
+
+        viewModel.reloadFromRepository()
+
+        assertFalse(viewModel.alarms.value.single().enabled)
+        val next = viewModel.saveAlarm(Alarm(hour = 11, minute = 0))
+        assertEquals(alarm.id + 1L, next.id)
+        assertTrue(f.scheduler.cancelled.isEmpty())
+    }
 }

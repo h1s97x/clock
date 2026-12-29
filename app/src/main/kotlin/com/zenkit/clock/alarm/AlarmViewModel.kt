@@ -167,6 +167,17 @@ class AlarmViewModel(
         return saved
     }
 
+    /**
+     * Reloads stored alarms after background components changed them (e.g. a one-shot alarm
+     * disabled itself when it rang) so the list does not keep showing a stale snapshot.
+     */
+    fun reloadFromRepository() {
+        val stored = repository.loadAlarms()
+        if (stored != _alarms.value) _alarms.value = stored
+        val maxId = stored.maxOfOrNull { it.id } ?: 0L
+        if (maxId >= nextId) nextId = maxId + 1L
+    }
+
     fun toggle(alarm: Alarm, enabled: Boolean) {
         val existing = _alarms.value.firstOrNull { it.id == alarm.id } ?: return
         val updated = existing.copy(enabled = enabled)

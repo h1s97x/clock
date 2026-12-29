@@ -128,4 +128,21 @@ class TimerViewModelTest {
         viewModel.remove(999)
         assertTrue(viewModel.timers.value.isEmpty())
     }
+
+    @Test
+    fun `reload picks up a timer finished in the background and keeps ids increasing`() {
+        val store = InMemoryKeyValueStore()
+        val time = FakeTimeSource(nowMillis = 1_000)
+        val viewModel = create(store, time)
+        val id = assertNotNull(viewModel.addTimer(5_000))
+        // Simulate TimerReceiver marking the expired timer as finished in storage.
+        val stored = ClockRepository(store).loadTimers().map { it.copy(state = it.state.copy(status = CountdownState.Status.FINISHED)) }
+        ClockRepository(store).saveTimers(stored)
+
+        viewModel.reloadFromRepository()
+
+        assertEquals(CountdownState.Status.FINISHED, viewModel.timers.value.single().state.status)
+        val next = assertNotNull(viewModel.addTimer(10_000))
+        assertEquals(id + 1L, next)
+    }
 }

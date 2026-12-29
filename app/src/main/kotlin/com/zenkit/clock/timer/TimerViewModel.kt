@@ -54,6 +54,17 @@ class TimerViewModel(
         update(_timers.value.filterNot { it.id == id })
     }
 
+    /**
+     * Reloads stored timers after background components changed them (e.g. the fire receiver
+     * marked an elapsed timer as finished) so the screen leaves stale running states behind.
+     */
+    fun reloadFromRepository() {
+        val stored = repository.loadTimers()
+        if (stored != _timers.value) _timers.value = stored
+        val maxId = stored.maxOfOrNull { it.id } ?: 0L
+        if (maxId >= nextId) nextId = maxId + 1L
+    }
+
     fun tick(nowMillis: Long) {
         var changed = false
         val updated = _timers.value.map { timer ->

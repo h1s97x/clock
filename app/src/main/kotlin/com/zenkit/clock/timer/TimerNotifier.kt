@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.net.Uri
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.zenkit.clock.MainActivity
@@ -47,6 +48,8 @@ object TimerNotifier {
             (timer.id and 0x7FFFFFFF).toInt(),
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                // Unique data keeps this PendingIntent from sharing identity with alarm / ring intents.
+                data = Uri.parse("zenkitclock://finished-timer/${timer.id}")
                 putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TIMER)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

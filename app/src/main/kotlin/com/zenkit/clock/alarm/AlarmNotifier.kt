@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.zenkit.clock.MainActivity
@@ -143,6 +144,8 @@ object AlarmNotifier {
             alarm.id.toInt(),
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                // Unique data keeps this PendingIntent from sharing identity with ring / timer intents.
+                data = Uri.parse("zenkitclock://upcoming-alarm/${alarm.id}")
                 putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_ALARM)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

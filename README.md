@@ -21,17 +21,20 @@
 
 ## 安装与构建
 
-需要 JDK 17 与 Android SDK（Platform 36）。项目依赖同套件的共享库 `zenkit-common` 源码，构建时用 `-PzenkitCommonPath` 指向它的本地路径。
+需要 JDK 17 与 Android SDK（Platform 36）。项目通过 JitPack 依赖同套件的共享库 `com.github.h1s97x:common:v0.1.0`（仓库 `https://jitpack.io`），首次解析需要联网。若本地有 zenkit-common 源码，可加 `-PzenkitCommonPath=<zenkit-common 路径>` 改用本地源码构建。
 
 ```bash
 # 运行单元测试
-./gradlew :app:testDebugUnitTest -PzenkitCommonPath=<zenkit-common 路径> --offline
+./gradlew :app:testDebugUnitTest
 
 # 构建 debug APK（产物：app/build/outputs/apk/debug/app-debug.apk）
+./gradlew :app:assembleDebug
+
+# 本地源码覆盖（离线可用）
 ./gradlew :app:assembleDebug -PzenkitCommonPath=<zenkit-common 路径> --offline
 ```
 
-联网环境可去掉 `--offline`。构建完成后把 APK 拷贝到手机安装，或通过 `adb install` 安装。真机 / 模拟器逐项验收步骤见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。
+构建完成后把 APK 拷贝到手机安装，或通过 `adb install` 安装。真机 / 模拟器逐项验收步骤见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。
 
 ## 权限与隐私
 

@@ -25,6 +25,13 @@ The format is based on Keep a Changelog.
 - 状态持久化：`KeyValueStore` + `StateCodec`（SharedPreferences），重启应用后恢复。
 - 新增领域测试（Alarms、TimeFormat、Stopwatch laps、WorldClock 扩展、CityCatalog）以及数据层与 ViewModel 单元测试，共 70 个 JVM 单测。
 
+## [0.0.1] - 2026-12-29
+
+### 变更
+
+- 套件统一发布：版本号统一为 `0.0.1`（`VERSION_NAME=0.0.1`，`VERSION_CODE=1`），与 ZenKit 其余 App 对齐。
+- 包名 / `applicationId` 未改动，功能与代码逻辑无变更。
+
 ## v2 — 0.2.0 对标 ColorOS 17 的界面与功能升级
 
 ### Added

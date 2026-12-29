@@ -1,4 +1,4 @@
-# ZenKit 时钟（ZenKit Clock）
+# 时钟
 
 面向国内使用习惯的 Android 原生时钟应用，全简体中文界面，无 GMS、无广告、无统计，是 ZenKit 中文化工具套件的一员。
 

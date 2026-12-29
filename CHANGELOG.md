@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to ZenKit Clock will be documented in this file.
+All notable changes to Clock will be documented in this file.
 
 The format is based on Keep a Changelog.
 
@@ -91,3 +91,18 @@ The format is based on Keep a Changelog.
 - 秒表表盘蓝色扫描指针及光晕压住顶部「60」数字：指针改到数字环与刻度之间的空白带（半径 0.785–0.845），收窄光晕并缩小圆点与脉冲半径。
 - 世界时钟「添加城市」搜索框未跟随主题配色：补齐与计时器预设 / 闹钟名称输入框一致的边框色、底色（`editorField`）与光标色。
 - 深色模式下 Material 组件可能露出的默认紫灰派生色：`lightColorScheme` / `darkColorScheme` 显式补齐全部 surface 容器与反色令牌。
+
+## 纯代码功能补齐（未发布）
+
+### Added
+
+- 世界时钟：城市卡片左侧新增拖动把手，长按后上下拖动可调整城市顺序，重排结果持久化保存；读屏用户可通过「上移 / 下移」自定义无障碍操作排序；新增 `WorldClockViewModel.moveCity` / `moveCityBy` 与 3 个对应单测。
+- 闹钟：响铃关闭方式新增「摇动手机关闭」「翻转手机关闭」两个选项（设置页自动出现），响铃页底部显示对应提示文案；新增纯 Kotlin 的 `ShakeDetector` / `FlipDetector` 与 7 个单测（触发、误触抑制、状态复位），`RingActivity` 仅在对应模式下注册加速度传感器并在关闭响铃时释放。
+
+### Fixed
+
+- 底部胶囊导航与页面内容未适配三键导航底部系统栏：根页面容器与胶囊导航补充 `navigationBarsPadding()`，避免与系统导航栏重叠（视觉回归待模拟器 / 真机补验）。
+
+### Docs
+
+- CHANGELOG 开头的项目名去掉 ZenKit 前缀，统一为「Clock」。README、TODO 已同步上述功能与剩余限制。

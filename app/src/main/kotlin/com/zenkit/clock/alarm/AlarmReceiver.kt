@@ -24,6 +24,8 @@ class AlarmReceiver : BroadcastReceiver() {
         val container = app.container
         val repository = container.repository
         val alarm = repository.loadAlarms().firstOrNull { it.id == alarmId } ?: return
+        // A ring broadcast already queued when the alarm was disabled must not ring.
+        if (!alarm.enabled) return
         val settings = repository.loadSettings()
 
         AlarmNotifier.cancelUpcoming(context, alarmId)

@@ -64,6 +64,21 @@ object Stopwatch {
 
     fun reset(): StopwatchState = StopwatchState()
 
+    /**
+     * Elapsed realtime resets to zero on reboot, so a persisted running stopwatch cannot know how
+     * much time passed since its last save; pause it at the last known reading instead of letting
+     * it continue from a bogus base. Non-running states are returned unchanged.
+     */
+    fun pausedAfterReboot(state: StopwatchState): StopwatchState {
+        if (state.status != StopwatchState.Status.RUNNING) return state
+        val recovered = maxOf(state.accumulatedBeforeStartMillis, state.lapEndMillis.maxOrNull() ?: 0L)
+        return state.copy(
+            accumulatedBeforeStartMillis = recovered,
+            startedAtElapsedMillis = null,
+            status = StopwatchState.Status.PAUSED,
+        )
+    }
+
     /** Converts cumulative lap timestamps into per-lap split records. */
     fun laps(state: StopwatchState): List<LapRecord> {
         var previousEnd = 0L

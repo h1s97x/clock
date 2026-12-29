@@ -2,6 +2,7 @@ package com.zenkit.clock.domain.time
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -72,6 +73,32 @@ class StopwatchEdgeCaseTest {
         assertEquals(LapRecord(index = 2, lapMillis = 1_500, totalMillis = 2_500), laps[1])
         assertEquals(LapRecord(index = 3, lapMillis = 0, totalMillis = 2_000), laps[2])
         assertTrue(Stopwatch.laps(StopwatchState()).isEmpty())
+    }
+
+    @Test
+    fun `reboot recovery pauses a running stopwatch at its last known reading`() {
+        val running = StopwatchState(
+            startedAtElapsedMillis = 12_000,
+            accumulatedBeforeStartMillis = 2_000,
+            lapEndMillis = listOf(4_000, 7_000),
+            status = StopwatchState.Status.RUNNING,
+        )
+        val recovered = Stopwatch.pausedAfterReboot(running)
+        assertEquals(StopwatchState.Status.PAUSED, recovered.status)
+        assertNull(recovered.startedAtElapsedMillis)
+        assertEquals(7_000L, recovered.accumulatedBeforeStartMillis)
+        assertEquals(7_000L, Stopwatch.elapsedMillis(recovered, elapsedRealtimeMillis = 99))
+    }
+
+    @Test
+    fun `reboot recovery leaves idle and paused states untouched`() {
+        val idle = StopwatchState()
+        assertSame(idle, Stopwatch.pausedAfterReboot(idle))
+        val paused = StopwatchState(
+            accumulatedBeforeStartMillis = 500,
+            status = StopwatchState.Status.PAUSED,
+        )
+        assertSame(paused, Stopwatch.pausedAfterReboot(paused))
     }
 
     @Test

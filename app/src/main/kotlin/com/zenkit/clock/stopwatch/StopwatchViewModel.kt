@@ -26,12 +26,7 @@ class StopwatchViewModel(
         val started = state.startedAtElapsedMillis ?: return state
         if (started <= timeSource.elapsedRealtimeMillis()) return state
         // The time since the last lap / pause is unknown after a reboot; keep the last known reading.
-        val recovered = maxOf(state.accumulatedBeforeStartMillis, state.lapEndMillis.maxOrNull() ?: 0L)
-        val paused = state.copy(
-            accumulatedBeforeStartMillis = recovered,
-            startedAtElapsedMillis = null,
-            status = StopwatchState.Status.PAUSED,
-        )
+        val paused = Stopwatch.pausedAfterReboot(state)
         repository.saveStopwatch(paused)
         return paused
     }

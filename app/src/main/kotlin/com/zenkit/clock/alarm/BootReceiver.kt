@@ -8,7 +8,10 @@ import com.zenkit.clock.ClockApplication
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action !in RESCHEDULE_ACTIONS) return
-        (context.applicationContext as? ClockApplication)?.rescheduleAlarms()
+        val app = context.applicationContext as? ClockApplication ?: return
+        // Reboots reset elapsedRealtime; pause a running stopwatch before any screen restores it.
+        if (intent?.action == Intent.ACTION_BOOT_COMPLETED) app.recoverStopwatchAfterReboot()
+        app.rescheduleAlarms()
     }
 
     private companion object {

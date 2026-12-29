@@ -5,6 +5,7 @@ import com.zenkit.clock.alarm.AlarmNotifier
 import com.zenkit.clock.alarm.AlarmPlanner
 import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.CountdownState
+import com.zenkit.clock.domain.time.Stopwatch
 import com.zenkit.clock.timer.TimerNotifier
 
 class ClockApplication : Application() {
@@ -37,6 +38,14 @@ class ClockApplication : Application() {
             nowMillis = now,
             calendar = ChinaHolidays.calendar,
         )
+    }
+
+    /** Pauses a stopwatch that was running when the device rebooted (elapsedRealtime was reset). */
+    fun recoverStopwatchAfterReboot() {
+        val repository = container.repository
+        val stored = repository.loadStopwatch()
+        val recovered = Stopwatch.pausedAfterReboot(stored)
+        if (recovered != stored) repository.saveStopwatch(recovered)
     }
 
     /** Re-arms running countdowns after boot or time changes. */

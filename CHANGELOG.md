@@ -98,6 +98,7 @@ The format is based on Keep a Changelog.
 
 - 世界时钟：城市卡片左侧新增拖动把手，长按后上下拖动可调整城市顺序，重排结果持久化保存；读屏用户可通过「上移 / 下移」自定义无障碍操作排序；新增 `WorldClockViewModel.moveCity` / `moveCityBy` 与 3 个对应单测。
 - 闹钟：响铃关闭方式新增「摇动手机关闭」「翻转手机关闭」两个选项（设置页自动出现），响铃页底部显示对应提示文案；新增纯 Kotlin 的 `ShakeDetector` / `FlipDetector` 与 7 个单测（触发、误触抑制、状态复位），`RingActivity` 仅在对应模式下注册加速度传感器并在关闭响铃时释放。
+- 世界时钟：表盘下方新增基准时区按钮，可在「跟随系统」与 29 个常用城市时区之间切换；表盘走时、日期、各城市时差与昨天 / 今天 / 明天标签均按所选基准时区计算并持久化保存；新增 `WorldClockViewModel.baseZoneId` / `setBaseZoneId` 与 3 个对应单测。
 
 ### Fixed
 

@@ -130,6 +130,7 @@ The format is based on Keep a Changelog.
 - 通知点击意图可能互相覆盖：`AlarmNotifier` 的即将响铃通知与 `TimerNotifier` 的计时器完成通知都指向 `MainActivity` 且原先未设置 data URI，闹钟与计时器 id 相同时会复用同一 `PendingIntent` 并互相覆盖 extras；现在分别带上 `zenkitclock://upcoming-alarm/{id}` 与 `zenkitclock://finished-timer/{id}` 唯一 data URI（待真机点击确认）。
 - 自定义铃声替换失败可能丢失旧文件：`CustomRingtoneStore.save` 改为先把旧文件改名为 `.bak` 再替换，任一步失败时恢复旧文件并清理 `.tmp` / `.bak`，`clear` 同步清理备份文件；新增读取流中途抛异常时保留旧文件且无残留临时文件的单测。
 - 后台响铃 / 计时结束后界面可能残留旧状态：一次性闹钟到点后由 `AlarmReceiver` 在仓储中禁用、计时器到点后由 `TimerReceiver` 标记完成，但存活的 `AlarmViewModel` / `TimerViewModel` 未重新读取；新增 `reloadFromRepository()`，并在 `ClockApp` 监听 `ON_RESUME` 时刷新闹钟与计时器列表；各新增 1 个单测。
+- 桌面时钟小组件下一条闹钟不随一次性闹钟响铃更新：`AlarmReceiver.handleFire` 持久化禁用状态后调用 `ClockWidgetProvider.requestRefresh`，让桌面小组件立即重算下一条闹钟（待真机确认）。
 - 秒表持久化负启动时间戳：`StateCodec.decodeStopwatch` 丢弃负的 `startedAt`，`RUNNING` 记录按缺失启动时间归一为暂停状态，避免异常数据导致读数计算错误；新增 1 个单测。
 
 ### Docs

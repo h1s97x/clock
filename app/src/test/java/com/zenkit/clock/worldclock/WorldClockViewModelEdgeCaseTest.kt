@@ -87,13 +87,13 @@ class WorldClockViewModelEdgeCaseTest {
     }
 
     @Test
-    fun `add city rejects padded blank and invalid zone ids`() {
+    fun `add city normalizes padded ids and rejects blank or invalid ones`() {
         val viewModel = WorldClockViewModel(ClockRepository(InMemoryKeyValueStore()))
         val original = viewModel.zoneIds.value
         viewModel.addCity(" Asia/Shanghai ")
         viewModel.addCity("   ")
         viewModel.addCity("Etc/Not_A_Real_Zone")
-        assertEquals(original, viewModel.zoneIds.value)
+        assertEquals(original + "Asia/Shanghai", viewModel.zoneIds.value)
     }
 
     @Test
@@ -110,5 +110,28 @@ class WorldClockViewModelEdgeCaseTest {
         viewModel.removeCity("Asia/Tokyo")
         assertTrue(viewModel.zoneIds.value.isEmpty())
         assertTrue(ClockRepository(store).loadWorldZoneIds().isEmpty())
+    }
+
+    @Test
+    fun `city management trims zone ids and ignores blank or duplicate inputs`() {
+        val store = InMemoryKeyValueStore()
+        val viewModel = WorldClockViewModel(ClockRepository(store))
+        val initial = viewModel.zoneIds.value
+
+        viewModel.addCity("   ")
+        viewModel.addCity("  Europe/Berlin  ")
+        assertEquals("Europe/Berlin", viewModel.zoneIds.value.last())
+        assertEquals(initial + "Europe/Berlin", viewModel.zoneIds.value)
+
+        viewModel.addCity(" Europe/Berlin ")
+        assertEquals(initial.size + 1, viewModel.zoneIds.value.size)
+
+        assertTrue(viewModel.moveCityBy(" Europe/Berlin ", -1))
+        assertEquals("Europe/Berlin", viewModel.zoneIds.value[initial.lastIndex])
+        assertFalse(viewModel.moveCityBy(" Europe/Berlin ", 0))
+
+        viewModel.removeCity(" Europe/Berlin ")
+        assertEquals(initial, viewModel.zoneIds.value)
+        assertEquals(initial, ClockRepository(store).loadWorldZoneIds())
     }
 }

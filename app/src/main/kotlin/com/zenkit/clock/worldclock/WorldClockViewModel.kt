@@ -21,21 +21,23 @@ class WorldClockViewModel(
     /** Sets (or clears, with null/blank) the base zone; returns false for unknown IANA zone ids. */
     fun setBaseZoneId(zoneId: String?): Boolean {
         val normalized = zoneId?.trim()?.takeIf { it.isNotEmpty() }
-        if (normalized != null && runCatching { ZoneId.of(normalized) }.isFailure) return false
-        _baseZoneId.value = normalized
-        repository.saveWorldBaseZoneId(normalized)
+        val canonical = normalized?.let { runCatching { ZoneId.of(it).id }.getOrNull() ?: return false }
+        _baseZoneId.value = canonical
+        repository.saveWorldBaseZoneId(canonical)
         return true
     }
 
     fun addCity(zoneId: String) {
-        if (zoneId in _zoneIds.value) return
-        if (runCatching { ZoneId.of(zoneId) }.isFailure) return
-        update(_zoneIds.value + zoneId)
+        val normalized = zoneId.trim()
+        if (normalized.isEmpty() || normalized in _zoneIds.value) return
+        if (runCatching { ZoneId.of(normalized) }.isFailure) return
+        update(_zoneIds.value + normalized)
     }
 
     fun removeCity(zoneId: String) {
-        if (zoneId !in _zoneIds.value) return
-        update(_zoneIds.value - zoneId)
+        val normalized = zoneId.trim()
+        if (normalized !in _zoneIds.value) return
+        update(_zoneIds.value - normalized)
     }
 
     /** Moves the city at [fromIndex] to [toIndex] (clamped to the list bounds); returns false for no-ops. */
@@ -53,7 +55,7 @@ class WorldClockViewModel(
 
     /** Shifts the city at [zoneId] by [delta] slots (e.g. -1 = up, +1 = down). */
     fun moveCityBy(zoneId: String, delta: Int): Boolean {
-        val index = _zoneIds.value.indexOf(zoneId)
+        val index = _zoneIds.value.indexOf(zoneId.trim())
         if (index < 0) return false
         return moveCity(index, index + delta)
     }

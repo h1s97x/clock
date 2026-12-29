@@ -4,6 +4,13 @@ All notable changes to Clock will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## [0.0.2] - 2026-12-30
+
+### 变更
+
+- 版本号升级：`VERSION_NAME=0.0.2`、`VERSION_CODE=2`，包名 / `applicationId` 未改动。
+- 本版包含：秒表跨重启恢复为暂停并保留最后已知读数、忽略更新不存在的闹钟、新增 92 个纯逻辑边界单测（合计 43 个测试类 / 272 项，全部通过）、新增 `docs/ACCEPTANCE.md` 真机 / 模拟器验收步骤并在 README / TODO 中链接。
+
 ## [Unreleased]
 
 ### Added

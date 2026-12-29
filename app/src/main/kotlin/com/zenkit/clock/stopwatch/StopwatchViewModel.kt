@@ -13,8 +13,28 @@ class StopwatchViewModel(
     private val repository: ClockRepository,
     private val timeSource: TimeSource,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(repository.loadStopwatch())
+    private val _state = MutableStateFlow(restore(repository.loadStopwatch()))
     val state: StateFlow<StopwatchState> = _state.asStateFlow()
+
+    /**
+     * Elapsed realtime restarts from zero after a reboot, so a persisted running stopwatch whose
+     * start timestamp lies in the future belongs to a previous boot: pause it at the accumulated
+     * reading instead of letting it tick on from a bogus base.
+     */
+    private fun restore(state: StopwatchState): StopwatchState {
+        if (state.status != StopwatchState.Status.RUNNING) return state
+        val started = state.startedAtElapsedMillis ?: return state
+        if (started <= timeSource.elapsedRealtimeMillis()) return state
+        // The time since the last lap / pause is unknown after a reboot; keep the last known reading.
+        val recovered = maxOf(state.accumulatedBeforeStartMillis, state.lapEndMillis.maxOrNull() ?: 0L)
+        val paused = state.copy(
+            accumulatedBeforeStartMillis = recovered,
+            startedAtElapsedMillis = null,
+            status = StopwatchState.Status.PAUSED,
+        )
+        repository.saveStopwatch(paused)
+        return paused
+    }
 
     fun toggleStartPause() {
         val current = _state.value

@@ -102,4 +102,71 @@ class StopwatchViewModelTest {
         time.advanceElapsed(750)
         assertEquals(2_000L, Stopwatch.elapsedMillis(second.state.value, time.elapsedRealtimeMillis()))
     }
+
+    @Test
+    fun `running state from a previous boot restores as paused keeping the last known reading and laps`() {
+        val store = InMemoryKeyValueStore()
+        val beforeReboot = FakeTimeSource(elapsedRealtimeMillis = 1_000)
+        val first = create(store, beforeReboot)
+        first.toggleStartPause()
+        beforeReboot.advanceElapsed(2_000)
+        first.toggleStartPause() // pause at 2s
+        first.toggleStartPause() // resume
+        beforeReboot.advanceElapsed(1_500)
+        first.lap() // lap at 3.5s
+        beforeReboot.advanceElapsed(500) // 4s total, not checkpointed
+        val running = first.state.value
+        assertEquals(StopwatchState.Status.RUNNING, running.status)
+        assertEquals(2_000L, running.accumulatedBeforeStartMillis)
+        assertEquals(listOf(3_500L), running.lapEndMillis)
+
+        // After a reboot elapsedRealtime starts again near zero (< persisted start timestamp).
+        val afterReboot = FakeTimeSource(elapsedRealtimeMillis = 200)
+        val restored = create(store, afterReboot)
+        val state = restored.state.value
+        assertEquals(StopwatchState.Status.PAUSED, state.status)
+        assertNull(state.startedAtElapsedMillis)
+        assertEquals(3_500L, state.accumulatedBeforeStartMillis)
+        assertEquals(listOf(3_500L), state.lapEndMillis)
+        assertEquals(3_500L, Stopwatch.elapsedMillis(state, afterReboot.elapsedRealtimeMillis()))
+        // Normalized state is persisted so a later restore stays paused.
+        assertEquals(state, create(store, afterReboot).state.value)
+
+        afterReboot.advanceElapsed(30_000)
+        assertEquals(3_500L, Stopwatch.elapsedMillis(restored.state.value, afterReboot.elapsedRealtimeMillis()))
+        restored.toggleStartPause()
+        assertEquals(StopwatchState.Status.RUNNING, restored.state.value.status)
+        afterReboot.advanceElapsed(500)
+        assertEquals(4_000L, Stopwatch.elapsedMillis(restored.state.value, afterReboot.elapsedRealtimeMillis()))
+    }
+
+    @Test
+    fun `running state without a start timestamp or from the current boot is left untouched`() {
+        val store = InMemoryKeyValueStore()
+        val time = FakeTimeSource(elapsedRealtimeMillis = 1_000)
+        val first = create(store, time)
+        first.toggleStartPause()
+        val snapshot = first.state.value
+        assertEquals(snapshot, create(store, time).state.value)
+
+        // Persisted running state with a start timestamp from the current boot stays running.
+        assertEquals(snapshot, create(store, time).state.value)
+
+        // A running record without a start timestamp degrades to paused at its accumulated reading
+        // via the codec, so restoring it never ticks with a guessed start time.
+        val timestampless = StopwatchState(
+            startedAtElapsedMillis = null,
+            accumulatedBeforeStartMillis = 700,
+            status = StopwatchState.Status.RUNNING,
+        )
+        val otherStore = InMemoryKeyValueStore()
+        ClockRepository(otherStore).saveStopwatch(timestampless)
+        val restored = create(otherStore, time)
+        assertEquals(StopwatchState.Status.PAUSED, restored.state.value.status)
+        assertNull(restored.state.value.startedAtElapsedMillis)
+        assertEquals(700L, restored.state.value.accumulatedBeforeStartMillis)
+        assertEquals(700L, Stopwatch.elapsedMillis(restored.state.value, time.elapsedRealtimeMillis()))
+        time.advanceElapsed(5_000)
+        assertEquals(700L, Stopwatch.elapsedMillis(restored.state.value, time.elapsedRealtimeMillis()))
+    }
 }

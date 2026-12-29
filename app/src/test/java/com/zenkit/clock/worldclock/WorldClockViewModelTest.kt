@@ -101,7 +101,6 @@ class WorldClockViewModelTest {
         val viewModel = WorldClockViewModel(ClockRepository(InMemoryKeyValueStore()))
         assertTrue(viewModel.setBaseZoneId("Asia/Tokyo"))
         assertFalse(viewModel.setBaseZoneId("Not/AZone"))
-        assertFalse(viewModel.setBaseZoneId(""))
         assertEquals("Asia/Tokyo", viewModel.baseZoneId.value)
     }
 
@@ -110,9 +109,12 @@ class WorldClockViewModelTest {
         val store = InMemoryKeyValueStore()
         val viewModel = WorldClockViewModel(ClockRepository(store))
         assertTrue(viewModel.setBaseZoneId("Europe/London"))
-        assertTrue(viewModel.setBaseZoneId(null))
+        assertTrue(viewModel.setBaseZoneId(""))
         assertEquals(null, viewModel.baseZoneId.value)
         assertEquals(null, WorldClockViewModel(ClockRepository(store)).baseZoneId.value)
+        assertTrue(viewModel.setBaseZoneId("Asia/Tokyo"))
+        assertTrue(viewModel.setBaseZoneId(null))
+        assertEquals(null, viewModel.baseZoneId.value)
     }
 
     @Test

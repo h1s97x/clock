@@ -136,6 +136,23 @@ class AlarmViewModelTest {
     }
 
     @Test
+    fun `saving an unknown alarm id is ignored without updating or scheduling`() {
+        val f = fixture()
+        val viewModel = f.viewModel()
+        val existing = viewModel.saveAlarm(Alarm(hour = 10, minute = 0))
+        f.scheduler.scheduled.clear()
+        f.scheduler.cancelled.clear()
+
+        val result = viewModel.saveAlarm(Alarm(id = 42, hour = 11, minute = 30))
+
+        assertEquals(42L, result.id)
+        assertEquals(listOf(existing), viewModel.alarms.value)
+        assertTrue(f.scheduler.scheduled.isEmpty())
+        assertTrue(f.scheduler.cancelled.isEmpty())
+        assertEquals(listOf(existing), ClockRepository(f.store).loadAlarms())
+    }
+
+    @Test
     fun `delete cancels alarm and removes it`() {
         val f = fixture()
         val viewModel = f.viewModel()

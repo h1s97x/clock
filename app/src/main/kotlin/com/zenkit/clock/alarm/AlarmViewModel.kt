@@ -154,6 +154,8 @@ class AlarmViewModel(
     fun saveAlarm(alarm: Alarm): Alarm {
         val normalized = Alarms.normalize(alarm)
         val isNew = normalized.id == 0L
+        // Updating an alarm that no longer exists must not schedule a phantom entry.
+        if (!isNew && _alarms.value.none { it.id == normalized.id }) return normalized
         val saved = if (isNew) normalized.copy(id = nextId++) else normalized
         val updated = if (isNew) {
             _alarms.value + saved

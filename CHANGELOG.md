@@ -139,6 +139,7 @@ The format is based on Keep a Changelog.
 - 编辑闹钟后残留稍后提醒快照：闹钟处于稍后提醒等待期间被编辑（改时间 / 改铃声 / 关闭）时，之前调度的稍后提醒快照仍会按旧设置响铃；现在 `AlarmViewModel.saveAlarm` 在更新已有闹钟时先调用 `scheduler.cancelSnooze` 再按新设置重排；新增 1 个对应单测。
 - 已禁用闹钟的滞留响铃广播仍会响铃：`AlarmReceiver.handleFire` 加载闹钟后未检查启用状态，若响铃广播在用户关闭闹钟前已入队仍会启动响铃服务；现在与「即将响铃」处理一致，遇到已禁用闹钟直接返回。
 - 秒表跨重启恢复依赖时间戳比较不可靠：`elapsedRealtime` 重启后归零，若新一次开机的运行时间已超过旧启动时间戳，原 `startedAt > 当前值` 判定会失效并把运行中秒表当作仍在计时；新增纯逻辑 `Stopwatch.pausedAfterReboot`，`BootReceiver` 收到 `BOOT_COMPLETED` 时先把运行中的秒表暂停并保留最后已知读数，`StopwatchViewModel` 恢复逻辑复用同一函数作为进程被杀场景的兜底；新增 2 个单测。
+- 通知 ID 计算可能碰撞：`AlarmNotifier` 即将响铃通知与 `TimerNotifier` 计时器完成通知原先用 `String.hashCode()` 作为通知 id，理论上可能彼此碰撞或与响铃通知固定 id `0x0A1B` 冲突导致通知互相覆盖或取消错条；现在改为按类型与条目 id 使用独立通知 tag + 固定 id（`zenkit.clock.upcoming.{alarmId}`、`zenkit.clock.finished_timer.{timerId}`），`cancelUpcoming` 同步按 tag 取消，彻底避免跨命名空间碰撞（待真机确认通知展示与取消正常）。
 
 ### Docs
 

@@ -13,7 +13,6 @@ import com.zenkit.clock.MainActivity
 import com.zenkit.clock.R
 import com.zenkit.clock.alarm.AlarmNotifier
 import com.zenkit.clock.domain.time.CountdownTimer
-import java.util.Locale
 
 object TimerNotifier {
     const val CHANNEL_TIMER = "zenkit_clock_timer"
@@ -63,9 +62,10 @@ object TimerNotifier {
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .build()
-        manager.notify(
-            String.format(Locale.ROOT, "timer_%d", timer.id).hashCode(),
-            notification,
-        )
+        // Per-timer tag keeps finished notifications collision-free with alarm / ring notifications.
+        manager.notify(FINISHED_TAG_PREFIX + timer.id, FINISHED_NOTIFICATION_ID, notification)
     }
+
+    private const val FINISHED_NOTIFICATION_ID = 0x0A1F
+    private const val FINISHED_TAG_PREFIX = "zenkit.clock.finished_timer."
 }

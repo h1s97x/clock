@@ -16,7 +16,6 @@ import com.zenkit.clock.R
 import com.zenkit.clock.domain.time.Alarm
 import com.zenkit.clock.domain.time.RingAlert
 import com.zenkit.clock.domain.time.TimeFormat
-import java.util.Locale
 
 object AlarmNotifier {
     /** Full-screen ring channel: silent, the ring sound and vibration are driven by RingActivity itself. */
@@ -159,18 +158,20 @@ object AlarmNotifier {
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .build()
-        manager.notify(upcomingNotificationId(alarm.id), notification)
+        // Per-alarm tag keeps upcoming reminders collision-free with ring and timer notifications.
+        manager.notify(upcomingTag(alarm.id), UPCOMING_NOTIFICATION_ID, notification)
     }
 
     fun cancelUpcoming(context: Context, alarmId: Long) {
-        context.getSystemService(NotificationManager::class.java)?.cancel(upcomingNotificationId(alarmId))
+        context.getSystemService(NotificationManager::class.java)
+            ?.cancel(upcomingTag(alarmId), UPCOMING_NOTIFICATION_ID)
     }
 
     private const val RING_REQUEST_CODE = 0x0A1A
     private const val RING_SNOOZE_REQUEST_CODE = 0x0A1C
     private const val RING_DISMISS_REQUEST_CODE = 0x0A1D
     const val RING_NOTIFICATION_ID = 0x0A1B
+    private const val UPCOMING_NOTIFICATION_ID = 0x0A1E
 
-    private fun upcomingNotificationId(alarmId: Long): Int =
-        String.format(Locale.ROOT, "upcoming_%d", alarmId).hashCode()
+    private fun upcomingTag(alarmId: Long): String = "zenkit.clock.upcoming.$alarmId"
 }

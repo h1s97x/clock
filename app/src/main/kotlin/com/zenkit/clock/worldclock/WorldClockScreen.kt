@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
@@ -30,7 +31,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,8 +113,34 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
     var showAdd by rememberSaveable { mutableStateOf(false) }
     var showZonePicker by rememberSaveable { mutableStateOf(false) }
 
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val collapseRangePx = remember(density) { with(density) { DIAL_COLLAPSE_RANGE_DP.dp.toPx() } }
+    // Rest offset of the dial item is captured once the list sits at the top; later offsets are
+    // compared against it to derive a 0..1 fold progress that tracks the scroll position 1:1.
+    val restOffsetHolder = remember { floatArrayOf(-1f) }
+    LaunchedEffect(listState, collapseRangePx) {
+        snapshotFlow {
+            val atRest = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+            if (!atRest) {
+                null
+            } else {
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "dial" }?.offset
+            }
+        }.collect { offset ->
+            if (offset != null && offset > 0) restOffsetHolder[0] = offset.toFloat()
+        }
+    }
+    val foldProgress by remember(collapseRangePx) {
+        derivedStateOf {
+            val dial = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "dial" }
+            dialCollapseFraction(dial?.offset, restOffsetHolder[0], collapseRangePx)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 130.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -127,6 +157,7 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
                     isSystemZone = baseZoneId == null,
                     localDate = localDate,
                     nowMillis = now,
+                    foldProgress = foldProgress,
                     onChooseZone = { showZonePicker = true },
                 )
             }
@@ -170,6 +201,17 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
                 .align(Alignment.BottomEnd)
                 .padding(end = 20.dp, bottom = 104.dp),
         )
+
+        val headerAlpha = foldedHeaderAlpha(foldProgress)
+        if (headerAlpha > 0.01f) {
+            FoldedHeader(
+                zoneId = activeZoneId,
+                localDate = localDate,
+                nowMillis = now,
+                alpha = headerAlpha,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
     }
 
     if (showAdd) {
@@ -203,8 +245,10 @@ private fun DialCard(
     isSystemZone: Boolean,
     localDate: LocalDate,
     nowMillis: Long,
+    foldProgress: Float,
     onChooseZone: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val title = TimeFormat.zoneDisplayTitle(zoneId)
     val time = TimeFormat.formatHourMinute(nowMillis, zoneId)
     val date = "${TimeFormat.formatShortDate(localDate)} ${TimeFormat.weekdayShort(localDate.dayOfWeek)}"
@@ -216,6 +260,9 @@ private fun DialCard(
         stringResource(R.string.world_base_zone_custom)
     }
     val zoneButtonText = "${stringResource(R.string.world_base_zone_button, title)}（$zoneHint）"
+    val analogAlpha = analogDialAlpha(foldProgress)
+    val digitalAlpha = digitalDialAlpha(foldProgress)
+    val captionAlpha = dialCaptionAlpha(foldProgress)
     ZenCard {
         Column(
             modifier = Modifier
@@ -223,21 +270,141 @@ private fun DialCard(
                 .padding(vertical = 22.dp, horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AnalogClock(zoneId = zoneId, modifier = Modifier.size(262.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(262.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val analogScale = 1f - 0.22f * foldProgress
+                if (analogAlpha > 0.01f) {
+                    AnalogClock(
+                        zoneId = zoneId,
+                        modifier = Modifier
+                            .size(262.dp)
+                            .graphicsLayer {
+                                alpha = analogAlpha
+                                scaleX = analogScale
+                                scaleY = analogScale
+                            },
+                    )
+                }
+                if (digitalAlpha > 0.01f) {
+                    Column(
+                        modifier = Modifier
+                            .graphicsLayer {
+                                alpha = digitalAlpha
+                                val scale = 0.86f + 0.14f * foldProgress
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .clearAndSetSemantics { contentDescription = spoken },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = time,
+                            style = clockDigitsStyle(84, FontWeight.Light),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = mutedContentColor(),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
+            // Reserve the caption's space so collapsing never changes the item height mid-scroll.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 96.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                if (captionAlpha > 0.01f) {
+                    Column(
+                        modifier = Modifier.graphicsLayer { alpha = captionAlpha },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "$title | $date",
+                            modifier = Modifier
+                                .clearAndSetSemantics { contentDescription = spoken },
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        SmallPillButton(
+                            text = zoneButtonText,
+                            onClick = onChooseZone,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Compact pinned header that replaces the folded dial once the user scrolls up. */
+@Composable
+private fun FoldedHeader(
+    zoneId: String,
+    localDate: LocalDate,
+    nowMillis: Long,
+    alpha: Float,
+    modifier: Modifier = Modifier,
+) {
+    val palette = ClockDesign.palette
+    val colors = MaterialTheme.colorScheme
+    val title = TimeFormat.zoneDisplayTitle(zoneId)
+    val time = TimeFormat.formatHourMinute(nowMillis, zoneId)
+    val date = "${TimeFormat.formatShortDate(localDate)} ${TimeFormat.weekdayShort(localDate.dayOfWeek)}"
+    val spoken = "$title $time，$date"
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                this.alpha = alpha
+                translationY = (1f - alpha) * -12.dp.toPx()
+            }
+            .background(Brush.verticalGradient(listOf(palette.backgroundTop, palette.backgroundTop)))
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp)
+            .clearAndSetSemantics { contentDescription = spoken },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = "$title | $date",
-                modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
+                text = time,
+                style = clockDigitsStyle(42, FontWeight.Light),
+                color = colors.onSurface,
+                maxLines = 1,
             )
-            Spacer(Modifier.height(14.dp))
-            SmallPillButton(
-                text = zoneButtonText,
-                onClick = onChooseZone,
-            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = date,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedContentColor(),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -586,7 +753,7 @@ private fun AddCityDialog(
     val palette = ClockDesign.palette
     var query by remember { mutableStateOf("") }
     val nowMillis = remember { System.currentTimeMillis() }
-    val results = remember(query, existing) { CityCatalog.search(query, existing) }
+    val groups = remember(query, existing) { CityCatalog.grouped(query, existing) }
     val allAdded = CityCatalog.cities.all { it.zoneId in existing }
 
     AlertDialog(
@@ -620,61 +787,66 @@ private fun AddCityDialog(
                 Spacer(Modifier.height(10.dp))
                 when {
                     allAdded -> DialogHint(stringResource(R.string.world_all_added))
-                    results.isEmpty() -> DialogHint(stringResource(R.string.world_no_result))
+                    groups.isEmpty() -> DialogHint(stringResource(R.string.world_no_result))
                     else -> LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 360.dp),
                     ) {
-                        items(results, key = { it.zoneId }) { city ->
-                            val offset = WorldClock.offsetMinutesBetween(localZoneId, city.zoneId, nowMillis)
-                            val interaction = remember(city.zoneId) { MutableInteractionSource() }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .animateItem()
-                                    .clip(ClockSmallShape)
-                                    .clickableWithFeedback(
-                                        interactionSource = interaction,
-                                        pressedScale = 0.98f,
-                                        haptic = ClockHaptic.TICK,
-                                        role = Role.Button,
-                                    ) { onAdd(city.zoneId) }
-                                    .padding(horizontal = 10.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                        groups.forEach { group ->
+                            item(key = "header-${group.letter}") {
+                                CityGroupHeader(letter = group.letter)
+                            }
+                            items(group.cities, key = { it.zoneId }) { city ->
+                                val offset = WorldClock.offsetMinutesBetween(localZoneId, city.zoneId, nowMillis)
+                                val interaction = remember(city.zoneId) { MutableInteractionSource() }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .clip(ClockSmallShape)
+                                        .clickableWithFeedback(
+                                            interactionSource = interaction,
+                                            pressedScale = 0.98f,
+                                            haptic = ClockHaptic.TICK,
+                                            role = Role.Button,
+                                        ) { onAdd(city.zoneId) }
+                                        .padding(horizontal = 10.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = city.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.onSurface,
+                                        )
+                                        Text(
+                                            text = offsetMinutesText(offset),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = mutedContentColor(),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = city.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.onSurface,
-                                    )
-                                    Text(
-                                        text = offsetMinutesText(offset),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = TimeFormat.formatHourMinute(nowMillis, city.zoneId),
+                                        style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
                                         color = mutedContentColor(),
                                     )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = TimeFormat.formatHourMinute(nowMillis, city.zoneId),
-                                    style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
-                                    color = mutedContentColor(),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.primary.copy(alpha = 0.12f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    ActionIcon(
-                                        type = ActionIconType.PLUS,
-                                        modifier = Modifier.size(15.dp),
-                                        tint = colors.primary,
-                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.primary.copy(alpha = 0.12f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ActionIcon(
+                                            type = ActionIconType.PLUS,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = colors.primary,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -704,15 +876,7 @@ private fun BaseZoneDialog(
     val palette = ClockDesign.palette
     var query by remember { mutableStateOf("") }
     val nowMillis = remember { System.currentTimeMillis() }
-    val results = remember(query) {
-        val keyword = query.trim().lowercase()
-        CityCatalog.cities.filter { city ->
-            keyword.isEmpty() ||
-                city.name.lowercase().contains(keyword) ||
-                city.zoneId.lowercase().contains(keyword) ||
-                city.pinyin.contains(keyword)
-        }
-    }
+    val groups = remember(query) { CityCatalog.grouped(query) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -760,18 +924,23 @@ private fun BaseZoneDialog(
                             onClick = { onSelect(null) },
                         )
                     }
-                    items(results, key = { it.zoneId }) { city ->
-                        ZoneOptionRow(
-                            title = city.name,
-                            subtitle = stringResource(
-                                R.string.world_base_zone_city_desc,
-                                TimeFormat.zoneDisplayTitle(city.zoneId),
-                                zoneOffsetLabel(city.zoneId),
-                            ),
-                            time = TimeFormat.formatHourMinute(nowMillis, city.zoneId),
-                            selected = selectedZoneId == city.zoneId,
-                            onClick = { onSelect(city.zoneId) },
-                        )
+                    groups.forEach { group ->
+                        item(key = "header-${group.letter}") {
+                            CityGroupHeader(letter = group.letter)
+                        }
+                        items(group.cities, key = { it.zoneId }) { city ->
+                            ZoneOptionRow(
+                                title = city.name,
+                                subtitle = stringResource(
+                                    R.string.world_base_zone_city_desc,
+                                    TimeFormat.zoneDisplayTitle(city.zoneId),
+                                    zoneOffsetLabel(city.zoneId),
+                                ),
+                                time = TimeFormat.formatHourMinute(nowMillis, city.zoneId),
+                                selected = selectedZoneId == city.zoneId,
+                                onClick = { onSelect(city.zoneId) },
+                            )
+                        }
                     }
                 }
             }
@@ -839,6 +1008,19 @@ private fun ZoneOptionRow(
             )
         }
     }
+}
+
+@Composable
+private fun CityGroupHeader(letter: String) {
+    Text(
+        text = letter,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, top = 8.dp, bottom = 2.dp),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable

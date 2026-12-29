@@ -141,6 +141,6 @@ object TimeFormat {
         "America/Sao_Paulo" -> "巴西利亚时间"
         "Australia/Sydney" -> "澳大利亚东部时间"
         "Pacific/Auckland" -> "新西兰时间"
-        else -> zoneId.substringAfterLast('/').replace('_', ' ')
+        else -> com.zenkit.clock.worldclock.CityCatalog.displayName(zoneId)
     }
 }

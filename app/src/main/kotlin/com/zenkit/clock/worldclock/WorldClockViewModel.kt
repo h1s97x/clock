@@ -24,6 +24,26 @@ class WorldClockViewModel(
         update(_zoneIds.value - zoneId)
     }
 
+    /** Moves the city at [fromIndex] to [toIndex] (clamped to the list bounds); returns false for no-ops. */
+    fun moveCity(fromIndex: Int, toIndex: Int): Boolean {
+        val current = _zoneIds.value
+        if (fromIndex !in current.indices) return false
+        val target = toIndex.coerceIn(0, current.lastIndex)
+        if (target == fromIndex) return false
+        val reordered = current.toMutableList().apply {
+            add(target, removeAt(fromIndex))
+        }
+        update(reordered)
+        return true
+    }
+
+    /** Shifts the city at [zoneId] by [delta] slots (e.g. -1 = up, +1 = down). */
+    fun moveCityBy(zoneId: String, delta: Int): Boolean {
+        val index = _zoneIds.value.indexOf(zoneId)
+        if (index < 0) return false
+        return moveCity(index, index + delta)
+    }
+
     private fun update(newValue: List<String>) {
         _zoneIds.value = newValue
         repository.saveWorldZoneIds(newValue)

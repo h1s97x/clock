@@ -1,7 +1,9 @@
 package com.zenkit.clock.worldclock
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
@@ -29,8 +32,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,10 +48,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,12 +119,15 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
             item(key = "dial") {
                 DialCard(localZoneId = localZoneId, localDate = localDate, nowMillis = now)
             }
-            items(zoneIds, key = { it }) { zoneId ->
+            itemsIndexed(zoneIds, key = { _, zoneId -> zoneId }) { index, zoneId ->
                 CityCard(
                     zoneId = zoneId,
                     nowMillis = now,
                     localZoneId = localZoneId,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < zoneIds.lastIndex,
                     onRemove = { viewModel.removeCity(zoneId) },
+                    onMoveBy = { delta -> viewModel.moveCityBy(zoneId, delta) },
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -351,7 +364,10 @@ private fun CityCard(
     zoneId: String,
     nowMillis: Long,
     localZoneId: String,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     onRemove: () -> Unit,
+    onMoveBy: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -368,13 +384,99 @@ private fun CityCard(
     val closeInteraction = remember { MutableInteractionSource() }
     val closeScale = rememberPressedScale(closeInteraction, pressedScale = 0.82f)
 
+    // Long-press the handle, then drag vertically: every 44dp of travel shifts the card one slot.
+    // TalkBack users get explicit「上移 / 下移」custom actions on the same handle.
+    val latestOnMoveBy by rememberUpdatedState(onMoveBy)
+    val latestCanMoveUp by rememberUpdatedState(canMoveUp)
+    val latestCanMoveDown by rememberUpdatedState(canMoveDown)
+    var dragging by remember { mutableStateOf(false) }
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+    val moveThresholdPx = with(LocalDensity.current) { 44.dp.toPx() }
+    val dragScale by animateFloatAsState(
+        targetValue = if (dragging) 1.15f else 1f,
+        animationSpec = ClockMotion.spatialSpring(dampingRatio = 0.7f, stiffness = 600f),
+        label = "city-drag-scale",
+    )
+    val dragDescription = stringResource(R.string.world_drag_desc, CityCatalog.displayName(zoneId))
+    val moveUpLabel = stringResource(R.string.world_move_up)
+    val moveDownLabel = stringResource(R.string.world_move_down)
+    val dragHandleModifier = Modifier
+        .size(36.dp)
+        .clip(CircleShape)
+        .graphicsLayer {
+            scaleX = dragScale
+            scaleY = dragScale
+        }
+        .pointerInput(zoneId, moveThresholdPx) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = {
+                    dragging = true
+                    dragAccum = 0f
+                    haptics(ClockHaptic.TICK)
+                },
+                onDragEnd = {
+                    dragging = false
+                    dragAccum = 0f
+                },
+                onDragCancel = {
+                    dragging = false
+                    dragAccum = 0f
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    dragAccum += dragAmount.y
+                    if (dragAccum >= moveThresholdPx && latestCanMoveDown) {
+                        latestOnMoveBy(1)
+                        dragAccum = 0f
+                        haptics(ClockHaptic.TICK)
+                    } else if (dragAccum <= -moveThresholdPx && latestCanMoveUp) {
+                        latestOnMoveBy(-1)
+                        dragAccum = 0f
+                        haptics(ClockHaptic.TICK)
+                    }
+                },
+            )
+        }
+        .semantics {
+            contentDescription = dragDescription
+            customActions = buildList {
+                if (latestCanMoveUp) {
+                    add(
+                        CustomAccessibilityAction(moveUpLabel) {
+                            latestOnMoveBy(-1)
+                            true
+                        },
+                    )
+                }
+                if (latestCanMoveDown) {
+                    add(
+                        CustomAccessibilityAction(moveDownLabel) {
+                            latestOnMoveBy(1)
+                            true
+                        },
+                    )
+                }
+            }
+        }
+
     ZenCard(modifier = modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 6.dp, top = 16.dp, bottom = 16.dp),
+                .padding(start = 8.dp, end = 6.dp, top = 16.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = dragHandleModifier,
+                contentAlignment = Alignment.Center,
+            ) {
+                ActionIcon(
+                    type = ActionIconType.DRAG,
+                    modifier = Modifier.size(16.dp),
+                    tint = mutedContentColor(),
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

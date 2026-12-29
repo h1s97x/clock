@@ -58,4 +58,43 @@ class WorldClockViewModelTest {
         val third = WorldClockViewModel(ClockRepository(store))
         assertTrue(third.zoneIds.value.isEmpty(), "An explicitly emptied list must not fall back to defaults")
     }
+
+    @Test
+    fun `move city reorders the list and persists the new order`() {
+        val store = InMemoryKeyValueStore()
+        val viewModel = WorldClockViewModel(ClockRepository(store))
+        assertTrue(viewModel.moveCity(3, 0))
+        assertEquals(
+            listOf("Australia/Sydney", "America/New_York", "Europe/London", "Asia/Tokyo"),
+            viewModel.zoneIds.value,
+        )
+
+        val reloaded = WorldClockViewModel(ClockRepository(store))
+        assertEquals(viewModel.zoneIds.value, reloaded.zoneIds.value)
+    }
+
+    @Test
+    fun `move city ignores no-op and out of range indices`() {
+        val viewModel = WorldClockViewModel(ClockRepository(InMemoryKeyValueStore()))
+        val original = viewModel.zoneIds.value
+        assertFalse(viewModel.moveCity(0, 0))
+        assertFalse(viewModel.moveCity(-1, 2))
+        assertFalse(viewModel.moveCity(9, 0))
+        assertEquals(original, viewModel.zoneIds.value)
+    }
+
+    @Test
+    fun `move city by delta shifts one slot and clamps at the ends`() {
+        val viewModel = WorldClockViewModel(ClockRepository(InMemoryKeyValueStore()))
+        assertTrue(viewModel.moveCityBy("Asia/Tokyo", -1))
+        assertEquals(
+            listOf("America/New_York", "Asia/Tokyo", "Europe/London", "Australia/Sydney"),
+            viewModel.zoneIds.value,
+        )
+        assertTrue(viewModel.moveCityBy("Asia/Tokyo", 1))
+        assertEquals(ClockRepository.DEFAULT_WORLD_ZONE_IDS, viewModel.zoneIds.value)
+        assertFalse(viewModel.moveCityBy("America/New_York", -1))
+        assertFalse(viewModel.moveCityBy("Australia/Sydney", 5))
+        assertFalse(viewModel.moveCityBy("Unknown/Zone", 1))
+    }
 }

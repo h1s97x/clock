@@ -27,6 +27,9 @@
     <string name="world_empty_title">还没有添加城市</string>
     <string name="world_empty_list">点击右下角按钮，添加你想关注的城市时间</string>
     <string name="world_remove">移除%1$s</string>
+    <string name="world_drag_desc">拖动排序 %1$s</string>
+    <string name="world_move_up">上移</string>
+    <string name="world_move_down">下移</string>
     <string name="world_same_as_local">与本地时间相同</string>
     <string name="world_faster">比本地早 %1$s</string>
     <string name="world_slower">比本地晚 %1$s</string>

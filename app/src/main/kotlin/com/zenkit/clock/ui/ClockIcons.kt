@@ -89,7 +89,7 @@ fun NavTabIcon(
 }
 
 enum class ActionIconType {
-    PLUS, BACK, CLOSE, SETTINGS, FLAG, PLAY, PAUSE, RESET, EDIT, DELETE, CHEVRON_RIGHT, CHECK,
+    PLUS, BACK, CLOSE, SETTINGS, FLAG, PLAY, PAUSE, RESET, EDIT, DELETE, DRAG, CHEVRON_RIGHT, CHECK,
 }
 
 /** Hand-drawn action icons matching the tab icons (24dp grid, round caps). */
@@ -208,6 +208,14 @@ fun ActionIcon(
                 polyline(6.5f, 7f, 7.6f, 20f, 16.4f, 20f, 17.5f, 7f)
                 line(10.2f, 10.5f, 10.2f, 16.8f, 1.8f)
                 line(13.8f, 10.5f, 13.8f, 16.8f, 1.8f)
+            }
+
+            ActionIconType.DRAG -> {
+                for (row in 0 until 3) {
+                    val y = (7f + row * 5f) * unit
+                    drawCircle(tint, radius = 1.35f * unit, center = Offset(9f * unit, y))
+                    drawCircle(tint, radius = 1.35f * unit, center = Offset(15f * unit, y))
+                }
             }
 
             ActionIconType.CHEVRON_RIGHT -> polyline(9.5f, 5.5f, 16f, 12f, 9.5f, 18.5f)

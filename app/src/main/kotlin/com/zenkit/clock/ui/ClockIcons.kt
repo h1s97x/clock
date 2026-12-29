@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 enum class NavIconType { CLOCK, WORLD, ALARM, STOPWATCH, TIMER }
@@ -96,8 +98,15 @@ fun ActionIcon(
     type: ActionIconType,
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
+    contentDescription: String? = null,
 ) {
-    Canvas(modifier = modifier.size(24.dp)) {
+    val semantics = if (contentDescription != null) {
+        val label = contentDescription
+        Modifier.semantics { this.contentDescription = label }
+    } else {
+        Modifier
+    }
+    Canvas(modifier = modifier.size(24.dp).then(semantics)) {
         val unit = size.minDimension / 24f
         val sw = 2f * unit
         val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)

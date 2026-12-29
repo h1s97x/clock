@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,7 +106,7 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
                 )
             }
             item(key = "dial") {
-                DialCard(localZoneId = localZoneId, localDate = localDate)
+                DialCard(localZoneId = localZoneId, localDate = localDate, nowMillis = now)
             }
             items(zoneIds, key = { it }) { zoneId ->
                 CityCard(
@@ -159,7 +161,12 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
 }
 
 @Composable
-private fun DialCard(localZoneId: String, localDate: LocalDate) {
+private fun DialCard(localZoneId: String, localDate: LocalDate, nowMillis: Long) {
+    val title = TimeFormat.zoneDisplayTitle(localZoneId)
+    val time = TimeFormat.formatHourMinute(nowMillis, localZoneId)
+    val date = "${TimeFormat.formatShortDate(localDate)} ${TimeFormat.weekdayShort(localDate.dayOfWeek)}"
+    // The painted dial itself carries no text for screen readers, so the caption also speaks the time.
+    val spoken = "$title $time，$date"
     ZenCard {
         Column(
             modifier = Modifier
@@ -170,7 +177,8 @@ private fun DialCard(localZoneId: String, localDate: LocalDate) {
             AnalogClock(modifier = Modifier.size(262.dp))
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "${TimeFormat.zoneDisplayTitle(localZoneId)} | ${TimeFormat.formatShortDate(localDate)} ${TimeFormat.weekdayShort(localDate.dayOfWeek)}",
+                text = "$title | $date",
+                modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -417,6 +425,7 @@ private fun CityCard(
                     type = ActionIconType.CLOSE,
                     modifier = Modifier.size(16.dp),
                     tint = mutedContentColor(),
+                    contentDescription = stringResource(R.string.world_remove, CityCatalog.displayName(zoneId)),
                 )
             }
         }

@@ -20,7 +20,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +38,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -69,6 +70,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -334,7 +337,11 @@ private fun AlarmListPage(
                         scaleY = settingsScale
                     },
                 ) {
-                    ActionIcon(type = ActionIconType.SETTINGS, modifier = Modifier.size(24.dp))
+                    ActionIcon(
+                        type = ActionIconType.SETTINGS,
+                        modifier = Modifier.size(24.dp),
+                        contentDescription = stringResource(R.string.alarm_settings_title),
+                    )
                 }
             }
 
@@ -491,7 +498,14 @@ private fun AlarmCard(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            ClockSwitch(checked = alarm.enabled, onCheckedChange = onToggle)
+            ClockSwitch(
+                checked = alarm.enabled,
+                onCheckedChange = onToggle,
+                contentDescription = stringResource(
+                    R.string.alarm_switch_desc,
+                    TimeFormat.formatTime(alarm.hour, alarm.minute),
+                ),
+            )
         }
     }
 }
@@ -558,6 +572,7 @@ private fun AlarmEditPage(
     }
 
     val weekdays = stringArrayResource(R.array.alarm_weekday_short)
+    val fullWeekdays = stringArrayResource(R.array.alarm_weekday_full)
     val haptics = rememberClockHaptics()
     val deleteInteraction = remember { MutableInteractionSource() }
     val deleteScale = rememberPressedScale(deleteInteraction, pressedScale = 0.86f)
@@ -593,7 +608,11 @@ private fun AlarmEditPage(
                             scaleY = deleteScale
                         },
                     ) {
-                        ActionIcon(type = ActionIconType.DELETE, modifier = Modifier.size(22.dp))
+                        ActionIcon(
+                            type = ActionIconType.DELETE,
+                            modifier = Modifier.size(22.dp),
+                            contentDescription = stringResource(R.string.alarm_delete_title),
+                        )
                     }
                 }
             },
@@ -618,6 +637,7 @@ private fun AlarmEditPage(
                             onSelected = { hour = it },
                             width = 84.dp,
                             itemHeight = 54.dp,
+                            contentDescription = stringResource(R.string.timer_hours),
                         )
                         Text(
                             text = ":",
@@ -632,6 +652,7 @@ private fun AlarmEditPage(
                             onSelected = { minute = it },
                             width = 84.dp,
                             itemHeight = 54.dp,
+                            contentDescription = stringResource(R.string.timer_minutes),
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -719,11 +740,13 @@ private fun AlarmEditPage(
                                                 .size(36.dp)
                                                 .clip(CircleShape)
                                                 .background(selectedColor)
-                                                .clickable(
+                                                .semantics { contentDescription = fullWeekdays.getOrElse(index) { "" } }
+                                                .toggleable(
+                                                    value = selected,
                                                     interactionSource = dayInteraction,
                                                     indication = ripple(color = colors.primary.copy(alpha = 0.25f)),
                                                     role = Role.Checkbox,
-                                                    onClick = {
+                                                    onValueChange = {
                                                         haptics(ClockHaptic.TICK)
                                                         customMask = customMask xor (1 shl index)
                                                     },
@@ -776,6 +799,7 @@ private fun AlarmEditPage(
                                     ClockSwitch(
                                         checked = skipHolidays,
                                         onCheckedChange = { skipHolidays = it },
+                                        contentDescription = stringResource(R.string.alarm_setting_holiday),
                                     )
                                 },
                             )
@@ -828,6 +852,7 @@ private fun AlarmEditPage(
                             ClockSwitch(
                                 checked = snoozeEnabled,
                                 onCheckedChange = { snoozeEnabled = it },
+                                contentDescription = stringResource(R.string.alarm_setting_snooze),
                             )
                         },
                     )
@@ -1008,7 +1033,8 @@ private fun RepeatChip(
             }
             .clip(ClockPillShape)
             .background(container)
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = interaction,
                 indication = ripple(),
                 role = Role.RadioButton,
@@ -1122,6 +1148,7 @@ private fun AlarmSettingsPage(
                                 ClockSwitch(
                                     checked = settings.upcomingNotifyEnabled,
                                     onCheckedChange = { onUpdate(settings.copy(upcomingNotifyEnabled = it)) },
+                                    contentDescription = stringResource(R.string.settings_upcoming_notify),
                                 )
                             },
                         )
@@ -1133,6 +1160,7 @@ private fun AlarmSettingsPage(
                                 ClockSwitch(
                                     checked = settings.fadeInEnabled,
                                     onCheckedChange = { onUpdate(settings.copy(fadeInEnabled = it)) },
+                                    contentDescription = stringResource(R.string.settings_fade_in),
                                 )
                             },
                         )

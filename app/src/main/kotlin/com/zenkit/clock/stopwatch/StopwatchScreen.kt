@@ -59,6 +59,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -475,6 +478,7 @@ private fun ControlButton(
                 }
                 .clip(CircleShape)
                 .background(container)
+                .semantics { this.contentDescription = label }
                 .clickableWithFeedback(
                     interactionSource = interaction,
                     enabled = enabled,
@@ -503,6 +507,7 @@ private fun ControlButton(
         Spacer(Modifier.height(8.dp))
         AnimatedContent(
             targetState = label,
+            modifier = Modifier.clearAndSetSemantics {},
             transitionSpec = { fadeIn(tween(ClockMotion.FAST_MS)) togetherWith fadeOut(tween(90)) },
             label = "control-label-text",
         ) { text ->

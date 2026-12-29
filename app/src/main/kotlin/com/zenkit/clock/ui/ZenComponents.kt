@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,6 +57,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -273,8 +276,10 @@ fun ClockSwitch(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
+    contentDescription: String? = null,
 ) {
     val haptics = rememberClockHaptics()
+    val label = contentDescription
     Switch(
         checked = checked,
         onCheckedChange = { next ->
@@ -283,7 +288,9 @@ fun ClockSwitch(
                 it(next)
             }
         },
-        modifier = modifier,
+        modifier = modifier.then(
+            if (label != null) Modifier.semantics { this.contentDescription = label } else Modifier,
+        ),
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,
             checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -393,7 +400,10 @@ fun PageHeader(
                 scaleY = backScale
             },
         ) {
-            ActionIcon(type = ActionIconType.BACK)
+            ActionIcon(
+                type = ActionIconType.BACK,
+                contentDescription = stringResource(R.string.action_back),
+            )
         }
         Text(
             text = title,
@@ -440,7 +450,12 @@ fun ClockFab(
         contentColor = contentColor,
         interactionSource = interaction,
     ) {
-        ActionIcon(type = icon, modifier = Modifier.size(26.dp), tint = contentColor)
+        ActionIcon(
+            type = icon,
+            modifier = Modifier.size(26.dp),
+            tint = contentColor,
+            contentDescription = contentDescription,
+        )
     }
 }
 
@@ -560,9 +575,11 @@ fun ChoiceDialog(
                             }
                             .clip(ClockSmallShape)
                             .background(container)
-                            .clickable(
+                            .selectable(
+                                selected = option.selected,
                                 interactionSource = interaction,
                                 indication = ripple(),
+                                role = Role.RadioButton,
                                 onClick = {
                                     haptics(ClockHaptic.TICK)
                                     onSelect(index)

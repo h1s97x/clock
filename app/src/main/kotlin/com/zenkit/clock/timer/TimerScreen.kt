@@ -186,6 +186,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
                                     onSelected = { hours = it },
                                     width = 76.dp,
                                     itemHeight = 50.dp,
+                                    contentDescription = stringResource(R.string.timer_hours),
                                 )
                             }
                             WheelColon()
@@ -196,6 +197,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
                                     onSelected = { minutes = it },
                                     width = 76.dp,
                                     itemHeight = 50.dp,
+                                    contentDescription = stringResource(R.string.timer_minutes),
                                 )
                             }
                             WheelColon()
@@ -206,6 +208,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
                                     onSelected = { seconds = it },
                                     width = 76.dp,
                                     itemHeight = 50.dp,
+                                    contentDescription = stringResource(R.string.timer_seconds),
                                 )
                             }
                         }
@@ -585,6 +588,7 @@ private fun PresetRow(
                     type = ActionIconType.EDIT,
                     modifier = Modifier.size(18.dp),
                     tint = mutedContentColor(),
+                    contentDescription = stringResource(R.string.timer_edit_desc, preset.name),
                 )
             }
             IconButton(
@@ -602,6 +606,7 @@ private fun PresetRow(
                     type = ActionIconType.DELETE,
                     modifier = Modifier.size(18.dp),
                     tint = mutedContentColor(),
+                    contentDescription = stringResource(R.string.timer_delete_desc, preset.name),
                 )
             }
         }
@@ -678,6 +683,7 @@ private fun PresetEditorDialog(
                             onSelected = { hours = it },
                             width = 62.dp,
                             itemHeight = 44.dp,
+                            contentDescription = stringResource(R.string.timer_hours),
                             selectedTextStyle = selectedStyle,
                             unselectedTextStyle = unselectedStyle,
                         )
@@ -702,6 +708,7 @@ private fun PresetEditorDialog(
                             onSelected = { minutes = it },
                             width = 62.dp,
                             itemHeight = 44.dp,
+                            contentDescription = stringResource(R.string.timer_minutes),
                             selectedTextStyle = selectedStyle,
                             unselectedTextStyle = unselectedStyle,
                         )
@@ -726,6 +733,7 @@ private fun PresetEditorDialog(
                             onSelected = { seconds = it },
                             width = 62.dp,
                             itemHeight = 44.dp,
+                            contentDescription = stringResource(R.string.timer_seconds),
                             selectedTextStyle = selectedStyle,
                             unselectedTextStyle = unselectedStyle,
                         )

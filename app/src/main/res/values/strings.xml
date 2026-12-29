@@ -6,6 +6,9 @@
     <string name="action_save">保存</string>
     <string name="action_delete">删除</string>
     <string name="action_ok">知道了</string>
+    <string name="action_back">返回</string>
+    <string name="a11y_increase">增加</string>
+    <string name="a11y_decrease">减小</string>
     <string name="list_separator">、</string>
 
     <!-- 底部导航 -->
@@ -112,7 +115,7 @@
     <string name="alarm_next_today">今天 %1$s 响铃</string>
     <string name="alarm_next_tomorrow">明天 %1$s 响铃</string>
     <string name="alarm_next_weekday">%1$s %2$s 响铃</string>
-    <string name="alarm_switch_desc">开启或关闭闹钟</string>
+    <string name="alarm_switch_desc">开启或关闭 %1$s 闹钟</string>
     <string name="alarm_channel_ring_name">闹钟响铃</string>
     <string name="alarm_channel_ring_description">全屏响铃提醒</string>
     <string name="alarm_channel_upcoming_name">即将响铃</string>
@@ -179,5 +182,15 @@
         <item>五</item>
         <item>六</item>
         <item>日</item>
+    </string-array>
+
+    <string-array name="alarm_weekday_full">
+        <item>星期一</item>
+        <item>星期二</item>
+        <item>星期三</item>
+        <item>星期四</item>
+        <item>星期五</item>
+        <item>星期六</item>
+        <item>星期日</item>
     </string-array>
 </resources>

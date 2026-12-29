@@ -22,6 +22,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -30,12 +31,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zenkit.clock.R
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -52,6 +61,7 @@ fun WheelPicker(
     modifier: Modifier = Modifier,
     itemHeight: Dp = 52.dp,
     width: Dp = 76.dp,
+    contentDescription: String? = null,
     format: (Int) -> String = { it.toString().padStart(2, '0') },
     selectedTextStyle: TextStyle = TextStyle(
         fontSize = 30.sp,
@@ -94,6 +104,12 @@ fun WheelPicker(
     }
 
     val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val wheelLabel = contentDescription
+    val increaseLabel = stringResource(R.string.a11y_increase)
+    val decreaseLabel = stringResource(R.string.a11y_decrease)
+    val currentValue = format(selectedIndex)
+    val accessible = count > 1
     Box(
         modifier = modifier
             .height(itemHeight * 3)
@@ -113,7 +129,31 @@ fun WheelPicker(
             flingBehavior = fling,
             modifier = Modifier
                 .height(itemHeight * 3)
-                .width(width),
+                .width(width)
+                .semantics {
+                    if (wheelLabel != null) this.contentDescription = wheelLabel
+                    stateDescription = currentValue
+                    if (accessible) {
+                        customActions = listOf(
+                            CustomAccessibilityAction(increaseLabel) {
+                                if (selectedIndex < count - 1) {
+                                    scope.launch { state.animateScrollToItem(selectedIndex + 1) }
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                            CustomAccessibilityAction(decreaseLabel) {
+                                if (selectedIndex > 0) {
+                                    scope.launch { state.animateScrollToItem(selectedIndex - 1) }
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                        )
+                    }
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item(key = "top_spacer") { Spacer(Modifier.height(itemHeight)) }

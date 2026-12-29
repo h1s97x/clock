@@ -131,6 +131,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
     var seconds by rememberSaveable { mutableIntStateOf(0) }
     val totalMillis = (hours * 3600L + minutes * 60L + seconds) * 1000L
     var presetDraft by remember { mutableStateOf<PresetDraft?>(null) }
+    var pendingDelete by remember { mutableStateOf<TimerPreset?>(null) }
     val haptics = rememberClockHaptics()
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -274,7 +275,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
                                 seconds = parts.seconds,
                             )
                         },
-                        onDelete = { viewModel.deletePreset(preset.id) },
+                        onDelete = { pendingDelete = preset },
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -301,6 +302,50 @@ fun TimerScreen(viewModel: TimerViewModel) {
             onSave = { name, durationMillis, id ->
                 viewModel.savePreset(name, durationMillis, id)
                 presetDraft = null
+            },
+        )
+    }
+
+    pendingDelete?.let { preset ->
+        val colors = MaterialTheme.colorScheme
+        val palette = ClockDesign.palette
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = palette.card,
+            shape = ClockLargeShape,
+            title = {
+                Text(
+                    text = stringResource(R.string.timer_preset_delete_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.timer_preset_delete_message, preset.name),
+                    style = MaterialTheme.typography.bodyMedium,
+                    lineHeight = 22.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        haptics(ClockHaptic.CLICK)
+                        viewModel.deletePreset(preset.id)
+                        pendingDelete = null
+                    },
+                    interactionSource = remember { MutableInteractionSource() },
+                ) {
+                    Text(text = stringResource(R.string.action_delete), color = colors.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDelete = null },
+                    interactionSource = remember { MutableInteractionSource() },
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
             },
         )
     }

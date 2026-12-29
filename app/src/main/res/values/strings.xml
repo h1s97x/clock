@@ -77,7 +77,9 @@
     <string name="timer_background_section">正在计时</string>
     <string name="timer_presets_title">常用计时器</string>
     <string name="timer_preset_add">添加</string>
-    <string name="timer_preset_empty">暂无预设，点击右上角「添加」创建</string>
+    <string name="timer_preset_empty">暂无预设，点击上方「添加」创建</string>
+    <string name="timer_preset_delete_title">删除常用计时器</string>
+    <string name="timer_preset_delete_message">确定要删除「%1$s」吗？</string>
     <string name="timer_preset_create_title">添加常用计时器</string>
     <string name="timer_preset_edit_title">编辑常用计时器</string>
     <string name="timer_preset_name">名称</string>

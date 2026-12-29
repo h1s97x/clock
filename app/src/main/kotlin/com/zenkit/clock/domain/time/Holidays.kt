@@ -195,7 +195,8 @@ object HolidayDataFormat {
             val line = rawLine.trim()
             if (line.isEmpty() || line.startsWith("#")) return@forEach
             val parts = line.split(Regex("\\s+"))
-            if (parts.size < 2) return null
+            // Exactly two columns: a trailing token (e.g. "2028-01-01 休 班") must not be silently dropped.
+            if (parts.size != 2) return null
             val date = runCatching { LocalDate.parse(parts[0]) }.getOrNull() ?: return null
             if (date.year !in MIN_YEAR..MAX_YEAR) return null
             entries++

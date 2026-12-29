@@ -45,6 +45,17 @@ class HolidayDataFormatEdgeCaseTest {
     }
 
     @Test
+    fun `parse rejects lines with extra columns instead of dropping trailing tokens`() {
+        assertNull(HolidayDataFormat.parse("2028-01-01 休 班"))
+        assertNull(HolidayDataFormat.parse("2028-01-01 班 extra"))
+        assertNull(HolidayDataFormat.parse("2028-01-01 休 # holiday"))
+        assertNull(HolidayDataFormat.parse("2028-01-01 休\n2028-01-02 班 多余"))
+        val calendar = assertNotNull(HolidayDataFormat.parse("2028-01-01 休\n2028-01-02 班\n"))
+        assertEquals(1, calendar.offDayCount)
+        assertEquals(1, calendar.makeupWorkdayCount)
+    }
+
+    @Test
     fun `duplicate lines collapse into a single entry`() {
         val calendar = assertNotNull(HolidayDataFormat.parse("2028-01-01 休\n2028-01-01 off\n2028-01-02 班\n2028-01-02 work\n"))
         assertEquals(1, calendar.offDayCount)

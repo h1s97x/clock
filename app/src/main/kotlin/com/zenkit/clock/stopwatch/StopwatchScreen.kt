@@ -84,7 +84,7 @@ import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.clickableWithFeedback
 import com.zenkit.clock.ui.mutedContentColor
 import com.zenkit.clock.ui.rememberClockHaptics
-import com.zenkit.clock.ui.rememberElapsedRealtime
+import com.zenkit.clock.ui.rememberElapsedRealtimeState
 import com.zenkit.clock.ui.rememberPressedScale
 import com.zenkit.clock.ui.theme.ClockDesign
 import kotlin.math.cos
@@ -94,8 +94,10 @@ import kotlin.math.sin
 fun StopwatchScreen(viewModel: StopwatchViewModel) {
     val state by viewModel.state.collectAsState()
     val running = state.status == StopwatchState.Status.RUNNING
-    val elapsedNow = rememberElapsedRealtime(intervalMs = 16L, active = running)
-    val elapsed = Stopwatch.elapsedMillis(state, elapsedNow)
+    // Frame-synced monotonic clock; read inside the dial item so that a running stopwatch
+    // only recomposes the dial instead of the whole page (title, controls, laps, …).
+    val elapsedNowState = rememberElapsedRealtimeState(intervalMs = 16L, active = running)
+    val canReset = state.status != StopwatchState.Status.IDLE || state.accumulatedBeforeStartMillis > 0
     val laps = Stopwatch.laps(state)
     val colors = MaterialTheme.colorScheme
     val digitsColor by animateColorAsState(
@@ -121,6 +123,7 @@ fun StopwatchScreen(viewModel: StopwatchViewModel) {
             )
         }
         item(key = "dial") {
+            val elapsed = Stopwatch.elapsedMillis(state, elapsedNowState.value)
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
@@ -147,7 +150,7 @@ fun StopwatchScreen(viewModel: StopwatchViewModel) {
         item(key = "controls") {
             StopwatchControls(
                 status = state.status,
-                elapsedMillis = elapsed,
+                canReset = canReset,
                 onLap = { viewModel.lap() },
                 onToggle = { viewModel.toggleStartPause() },
                 onReset = { viewModel.reset() },
@@ -373,7 +376,7 @@ private fun StopwatchDial(
 @Composable
 private fun StopwatchControls(
     status: StopwatchState.Status,
-    elapsedMillis: Long,
+    canReset: Boolean,
     onLap: () -> Unit,
     onToggle: () -> Unit,
     onReset: () -> Unit,
@@ -381,7 +384,6 @@ private fun StopwatchControls(
     val colors = MaterialTheme.colorScheme
     val running = status == StopwatchState.Status.RUNNING
     val canLap = running
-    val canReset = status != StopwatchState.Status.IDLE || elapsedMillis > 0
     val muted = mutedContentColor()
 
     Row(

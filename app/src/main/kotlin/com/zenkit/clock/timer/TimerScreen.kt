@@ -105,7 +105,9 @@ fun TimerScreen(viewModel: TimerViewModel) {
     val presets by viewModel.presets.collectAsState()
     val context = LocalContext.current
 
-    val now = rememberWallClockMillis(100L)
+    // Only tick while at least one timer is running; idle / paused / finished cards are static.
+    val hasRunning = timers.any { it.state.status == CountdownState.Status.RUNNING }
+    val now = rememberWallClockMillis(100L, active = hasRunning)
     LaunchedEffect(now) { viewModel.tick(now) }
 
     // Short beep + vibration when a timer finishes while this screen is visible

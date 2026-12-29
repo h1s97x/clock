@@ -14,11 +14,15 @@ import kotlinx.coroutines.delay
 /**
  * Ticking wall clock for the clock / world clock screens.
  * When [intervalMs] is at least one second the update is aligned to the second boundary.
+ * While [active] is false the clock refreshes once and then stops ticking so idle screens
+ * (for example a timer page with nothing running) cost no recompositions.
  */
 @Composable
-fun rememberWallClockMillis(intervalMs: Long = 1_000L): Long {
+fun rememberWallClockMillis(intervalMs: Long = 1_000L, active: Boolean = true): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(intervalMs) {
+    LaunchedEffect(intervalMs, active) {
+        now = System.currentTimeMillis()
+        if (!active) return@LaunchedEffect
         while (true) {
             val current = System.currentTimeMillis()
             now = current
@@ -54,18 +58,35 @@ fun rememberFrameClockState(): State<Long> {
 fun rememberFrameClockMillis(): Long = rememberFrameClockState().value
 
 /**
+ * Ticking monotonic clock exposed as [State] so callers can read it late (inside a LazyColumn
+ * item or a draw lambda) and keep the 60 fps updates scoped to the smallest possible recompose.
+ * Requests at least one update per display frame when [intervalMs] <= 16; stops while [active]
+ * is false (elapsed time is frozen anyway when paused/idle).
+ */
+@Composable
+fun rememberElapsedRealtimeState(intervalMs: Long = 16L, active: Boolean = true): State<Long> {
+    val state = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(intervalMs, active) {
+        state.longValue = SystemClock.elapsedRealtime()
+        if (!active) return@LaunchedEffect
+        if (intervalMs <= 16L) {
+            while (true) {
+                withFrameMillis { state.longValue = SystemClock.elapsedRealtime() }
+            }
+        } else {
+            while (true) {
+                delay(intervalMs)
+                state.longValue = SystemClock.elapsedRealtime()
+            }
+        }
+    }
+    return state
+}
+
+/**
  * Ticking monotonic clock for the stopwatch. Stops updating while [active] is false
  * (elapsed time is frozen anyway when paused/idle).
  */
 @Composable
-fun rememberElapsedRealtime(intervalMs: Long = 32L, active: Boolean = true): Long {
-    var value by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(intervalMs, active) {
-        value = SystemClock.elapsedRealtime()
-        while (active) {
-            delay(intervalMs)
-            value = SystemClock.elapsedRealtime()
-        }
-    }
-    return value
-}
+fun rememberElapsedRealtime(intervalMs: Long = 32L, active: Boolean = true): Long =
+    rememberElapsedRealtimeState(intervalMs, active).value

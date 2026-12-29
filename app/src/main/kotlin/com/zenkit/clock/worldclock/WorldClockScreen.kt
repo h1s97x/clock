@@ -87,7 +87,8 @@ import kotlin.math.sin
 @Composable
 fun WorldClockScreen(viewModel: WorldClockViewModel) {
     val zoneIds by viewModel.zoneIds.collectAsState()
-    val now = rememberWallClockMillis(200L)
+    // Cards only show HH:mm and a day label, so one update per second (aligned to the boundary) is enough.
+    val now = rememberWallClockMillis(1_000L)
     val localZone = remember { ZoneId.systemDefault() }
     val localZoneId = localZone.id
     val localDate = remember(now) { Instant.ofEpochMilli(now).atZone(localZone).toLocalDate() }

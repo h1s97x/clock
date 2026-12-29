@@ -79,7 +79,27 @@ class ClockRepository(
         store.putString(KEY_CUSTOM_RINGTONE_NAME, name?.trim().orEmpty())
     }
 
+    /** Raw text of the user-imported holiday data file, or null/blank when using the bundled data. */
+    fun loadCustomHolidayText(): String? =
+        store.getString(KEY_CUSTOM_HOLIDAY_TEXT)?.takeIf { it.isNotBlank() }
+
+    /** Display name of the imported holiday data file, or null when no name was recorded. */
+    fun loadCustomHolidayName(): String? =
+        store.getString(KEY_CUSTOM_HOLIDAY_NAME)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun saveCustomHolidayData(text: String, name: String) {
+        store.putString(KEY_CUSTOM_HOLIDAY_TEXT, text)
+        store.putString(KEY_CUSTOM_HOLIDAY_NAME, name.trim())
+    }
+
+    fun clearCustomHolidayData() {
+        store.putString(KEY_CUSTOM_HOLIDAY_TEXT, "")
+        store.putString(KEY_CUSTOM_HOLIDAY_NAME, "")
+    }
+
     companion object {
+        const val KEY_CUSTOM_HOLIDAY_TEXT = "custom_holiday_text"
+        const val KEY_CUSTOM_HOLIDAY_NAME = "custom_holiday_name"
         const val KEY_CUSTOM_RINGTONE_NAME = "custom_ringtone_name"
         const val KEY_WORLD_ZONES = "world_zone_ids"
         const val KEY_WORLD_BASE_ZONE = "world_base_zone"

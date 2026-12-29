@@ -8,6 +8,8 @@ import com.zenkit.clock.domain.time.Alarms
 import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.HolidayCalendar
+import com.zenkit.clock.domain.time.HolidayDataFormat
+import com.zenkit.clock.domain.time.HolidayDataInfo
 import com.zenkit.clock.domain.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,7 +22,7 @@ class AlarmViewModel(
     private val timeSource: TimeSource,
     private val scheduler: AlarmScheduler,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
-    private val calendar: HolidayCalendar = ChinaHolidays.calendar,
+    private val calendarProvider: () -> HolidayCalendar = { ChinaHolidays.calendar },
     private val customRingtoneStore: CustomRingtoneStore? = null,
 ) : ViewModel() {
     private val _alarms = MutableStateFlow(repository.loadAlarms())
@@ -34,10 +36,26 @@ class AlarmViewModel(
     /** Display name of the imported custom ringtone, or null when no custom ringtone is available. */
     val customRingtoneName: StateFlow<String?> = _customRingtoneName.asStateFlow()
 
+    private val _holidayData = MutableStateFlow(HolidayDataInfo.from(ChinaHolidays.builtin, null))
+    val holidayData: StateFlow<HolidayDataInfo> = _holidayData.asStateFlow()
+
     private var nextId: Long = (_alarms.value.maxOfOrNull { it.id } ?: 0L) + 1L
 
     init {
+        syncHolidayDataFromRepository()
         normalizeMissingCustomRingtone()
+    }
+
+    /** Restores the imported holiday override (if any) so alarm triggers match the persisted data. */
+    private fun syncHolidayDataFromRepository() {
+        val parsed = repository.loadCustomHolidayText()?.let { HolidayDataFormat.parse(it) }
+        ChinaHolidays.setCustomCalendar(parsed)
+        val customName = if (parsed != null) {
+            repository.loadCustomHolidayName() ?: HolidayDataFormat.DEFAULT_DISPLAY_NAME
+        } else {
+            null
+        }
+        _holidayData.value = HolidayDataInfo.from(calendarProvider(), customName)
     }
 
     private fun currentCustomRingtoneName(): String? {
@@ -140,13 +158,51 @@ class AlarmViewModel(
     }
 
     fun nextTriggerOf(alarm: Alarm, nowMillis: Long = timeSource.nowMillis()): Long? =
-        Alarms.nextTriggerMillis(alarm, nowMillis, zoneId, calendar)
+        Alarms.nextTriggerMillis(alarm, nowMillis, zoneId, calendarProvider())
 
     /** Next trigger among all enabled alarms, or null when no alarm is active. */
     fun nextTriggerAmongEnabled(nowMillis: Long = timeSource.nowMillis()): Long? =
         _alarms.value.filter { it.enabled }
             .mapNotNull { nextTriggerOf(it, nowMillis) }
             .minOrNull()
+
+    /**
+     * Replaces the statutory holiday data with an imported plain-text file (see [HolidayDataFormat]),
+     * persists it and reschedules every alarm. Returns false when reading or validation fails.
+     */
+    fun importCustomHolidays(displayName: String, input: InputStream): Boolean {
+        val text = readLimitedText(input, HolidayDataFormat.MAX_CHARS) ?: return false
+        val parsed = HolidayDataFormat.parse(text) ?: return false
+        val name = HolidayDataFormat.displayNameFrom(displayName)
+        repository.saveCustomHolidayData(text, name)
+        ChinaHolidays.setCustomCalendar(parsed)
+        _holidayData.value = HolidayDataInfo.from(parsed, name)
+        _alarms.value.forEach { applySchedule(it) }
+        return true
+    }
+
+    /** Drops imported holiday data, falls back to the bundled 2024–2027 calendar and reschedules alarms. */
+    fun removeCustomHolidays() {
+        repository.clearCustomHolidayData()
+        ChinaHolidays.setCustomCalendar(null)
+        _holidayData.value = HolidayDataInfo.from(ChinaHolidays.builtin, null)
+        _alarms.value.forEach { applySchedule(it) }
+    }
+
+    private fun readLimitedText(input: InputStream, maxChars: Int): String? =
+        runCatching {
+            input.bufferedReader(Charsets.UTF_8).use { reader ->
+                val builder = StringBuilder()
+                val buffer = CharArray(4096)
+                while (true) {
+                    val read = reader.read(buffer)
+                    if (read < 0) break
+                    if (builder.length + read > maxChars) return@use null
+                    builder.append(buffer, 0, read)
+                }
+                builder.toString()
+            }
+        }.getOrNull()
 
     private fun applySchedule(alarm: Alarm) {
         if (!alarm.enabled) {
@@ -155,7 +211,7 @@ class AlarmViewModel(
             return
         }
         val now = timeSource.nowMillis()
-        val next = Alarms.nextTriggerMillis(alarm, now, zoneId, calendar)
+        val next = Alarms.nextTriggerMillis(alarm, now, zoneId, calendarProvider())
         if (next == null) {
             scheduler.cancel(alarm)
             return

@@ -628,6 +628,7 @@ fun InfoDialog(
     title: String,
     content: String,
     onDismiss: () -> Unit,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -640,7 +641,15 @@ fun InfoDialog(
                 fontWeight = FontWeight.SemiBold,
             )
         },
-        text = { Text(text = content, style = MaterialTheme.typography.bodyMedium, lineHeight = 22.sp) },
+        text = {
+            Column {
+                Text(text = content, style = MaterialTheme.typography.bodyMedium, lineHeight = 22.sp)
+                if (footer != null) {
+                    Spacer(Modifier.height(8.dp))
+                    footer()
+                }
+            }
+        },
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.action_ok))

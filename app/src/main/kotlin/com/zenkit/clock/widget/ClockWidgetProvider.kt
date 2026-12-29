@@ -119,5 +119,11 @@ class ClockWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_REFRESH = "com.zenkit.clock.action.REFRESH_CLOCK_WIDGET"
+
+        /** Asks all placed clock widgets to re-read the date and next alarm immediately. */
+        fun requestRefresh(context: Context) {
+            val intent = Intent(context, ClockWidgetProvider::class.java).setAction(ACTION_REFRESH)
+            runCatching { context.sendBroadcast(intent) }
+        }
     }
 }

@@ -15,6 +15,12 @@ class HolidayCalendar(
     private val offDays: Set<LocalDate> = offDays
     private val makeupWorkdays: Set<LocalDate> = makeupWorkdays
 
+    val offDayCount: Int = offDays.size
+    val makeupWorkdayCount: Int = makeupWorkdays.size
+    val yearRange: IntRange? = (offDays + makeupWorkdays).takeIf { it.isNotEmpty() }?.let { dates ->
+        dates.minOf { it.year }..dates.maxOf { it.year }
+    }
+
     fun isHoliday(date: LocalDate): Boolean = date in offDays
 
     fun isMakeupWorkday(date: LocalDate): Boolean = date in makeupWorkdays
@@ -39,13 +45,27 @@ class HolidayCalendar(
 object ChinaHolidays {
     val years: IntRange = 2024..2027
 
-    val calendar: HolidayCalendar by lazy {
+    private val builtinCalendar: HolidayCalendar by lazy {
         HolidayCalendar(parseDates(OFF_DAYS_2024_2027), parseDates(MAKEUP_WORKDAYS_2024_2027))
+    }
+
+    @Volatile
+    private var customCalendar: HolidayCalendar? = null
+
+    /** Bundled 2024–2027 data, ignoring any imported override. */
+    val builtin: HolidayCalendar get() = builtinCalendar
+
+    /** Active calendar: imported custom holiday data when present, otherwise the bundled 2024–2027 data. */
+    val calendar: HolidayCalendar get() = customCalendar ?: builtinCalendar
+
+    /** Replaces the active calendar; pass null to fall back to the bundled data. */
+    fun setCustomCalendar(calendar: HolidayCalendar?) {
+        customCalendar = calendar
     }
 
     /**
      * Whether a date is a statutory holiday, makeup workday, or regular weekday/weekend day.
-     * Dates outside [years] fall back to plain weekday rules.
+     * Dates outside the active data fall back to plain weekday rules.
      */
     fun isHoliday(date: LocalDate): Boolean = calendar.isHoliday(date)
 
@@ -126,4 +146,78 @@ object ChinaHolidays {
     private val MAKEUP_WORKDAYS_2024_2027 = listOf(
         MAKEUP_WORKDAYS_2024, MAKEUP_WORKDAYS_2025, MAKEUP_WORKDAYS_2026, MAKEUP_WORKDAYS_2027,
     ).joinToString(" ")
+}
+
+/** Summary of the active holiday data shown on the alarm settings page. */
+data class HolidayDataInfo(
+    val customName: String?,
+    val offDayCount: Int,
+    val makeupWorkdayCount: Int,
+    val startYear: Int,
+    val endYear: Int,
+) {
+    val isCustom: Boolean get() = customName != null
+
+    companion object {
+        fun from(calendar: HolidayCalendar, customName: String?): HolidayDataInfo {
+            val range = calendar.yearRange
+            return HolidayDataInfo(
+                customName = customName,
+                offDayCount = calendar.offDayCount,
+                makeupWorkdayCount = calendar.makeupWorkdayCount,
+                startYear = range?.first ?: ChinaHolidays.years.first,
+                endYear = range?.last ?: ChinaHolidays.years.last,
+            )
+        }
+    }
+}
+
+/**
+ * Offline plain-text format for updating statutory holiday data without a new app release.
+ * One entry per line: `YYYY-MM-DD 休` for a statutory day off, `YYYY-MM-DD 班` for an adjusted makeup workday.
+ * Blank lines and lines starting with `#` are ignored; `off` / `work` are accepted as aliases.
+ */
+object HolidayDataFormat {
+    const val MAX_CHARS = 64_000
+    const val MAX_ENTRIES = 2_000
+    const val DEFAULT_DISPLAY_NAME = "自定义节假日"
+    private const val MAX_DISPLAY_NAME_LENGTH = 40
+    private const val MIN_YEAR = 2000
+    private const val MAX_YEAR = 2100
+
+    /** Parses [raw] into a [HolidayCalendar], or returns null when the text is empty or has any invalid line. */
+    fun parse(raw: String): HolidayCalendar? {
+        if (raw.length > MAX_CHARS) return null
+        val offDays = mutableSetOf<LocalDate>()
+        val makeupWorkdays = mutableSetOf<LocalDate>()
+        var entries = 0
+        raw.removePrefix("\uFEFF").lineSequence().forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEach
+            val parts = line.split(Regex("\\s+"))
+            if (parts.size < 2) return null
+            val date = runCatching { LocalDate.parse(parts[0]) }.getOrNull() ?: return null
+            if (date.year !in MIN_YEAR..MAX_YEAR) return null
+            entries++
+            if (entries > MAX_ENTRIES) return null
+            when (parts[1].lowercase()) {
+                "休", "off", "holiday" -> offDays += date
+                "班", "work", "makeup" -> makeupWorkdays += date
+                else -> return null
+            }
+        }
+        if (entries == 0) return null
+        if (offDays.any { it in makeupWorkdays }) return null
+        return HolidayCalendar(offDays, makeupWorkdays)
+    }
+
+    /** Display name derived from a picked file name, e.g. `2028年节假日.txt` -> `2028年节假日`. */
+    fun displayNameFrom(fileName: String?): String {
+        val base = fileName
+            ?.substringAfterLast('/')?.substringAfterLast('\\')?.trim()
+            ?.let { name -> if (name.contains('.')) name.substringBeforeLast('.') else name }
+            ?.trim()
+            .orEmpty()
+        return base.take(MAX_DISPLAY_NAME_LENGTH).ifEmpty { DEFAULT_DISPLAY_NAME }
+    }
 }

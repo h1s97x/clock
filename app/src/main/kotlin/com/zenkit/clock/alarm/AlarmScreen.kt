@@ -87,6 +87,7 @@ import com.zenkit.clock.domain.time.Alarms
 import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.DismissMode
+import com.zenkit.clock.domain.time.HolidayDataInfo
 import com.zenkit.clock.domain.time.TimeFormat
 import com.zenkit.clock.domain.time.VibrateMode
 import com.zenkit.clock.navigation.LocalClockNavHidden
@@ -121,6 +122,7 @@ import com.zenkit.clock.ui.theme.ClockDesign
 import com.zenkit.clock.ui.theme.ClockLargeShape
 import com.zenkit.clock.ui.theme.ClockPillShape
 import com.zenkit.clock.ui.theme.ClockSmallShape
+import com.zenkit.clock.widget.ClockWidgetProvider
 import java.time.DayOfWeek
 import java.time.ZoneId
 
@@ -128,7 +130,7 @@ private enum class RepeatMode { ONCE, WORKDAYS, EVERYDAY, CUSTOM }
 
 private enum class AlarmDialog { RINGTONE, VIBRATE, SNOOZE_INTERVAL, SNOOZE_COUNT }
 
-private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, ABOUT, PRIVACY }
+private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, HOLIDAYS, ABOUT, PRIVACY }
 
 private sealed interface AlarmPage {
     data object List : AlarmPage
@@ -145,6 +147,7 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
     val alarms by viewModel.alarms.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val customRingtoneName by viewModel.customRingtoneName.collectAsState()
+    val holidayData by viewModel.holidayData.collectAsState()
     val now = rememberWallClockMillis(1_000L)
 
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -152,6 +155,8 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
+    // Keep placed home screen widgets in sync with alarm and holiday data edits.
+    LaunchedEffect(alarms, holidayData) { ClockWidgetProvider.requestRefresh(context) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun ensureNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlarmNotifier.canPostNotifications(context)) {
@@ -160,12 +165,23 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
     }
     val importCustomRingtone: (Uri) -> Boolean = { uri ->
         val resolver = context.contentResolver
-        val displayName = queryRingtoneDisplayName(resolver, uri).orEmpty()
+        val displayName = queryDocumentDisplayName(resolver, uri).orEmpty()
         val stream = runCatching { resolver.openInputStream(uri) }.getOrNull()
         if (stream == null) {
             false
         } else {
             runCatching { stream.use { viewModel.importCustomRingtone(displayName, it) } }.getOrDefault(false)
+        }
+    }
+
+    val importCustomHolidays: (Uri) -> Boolean = { uri ->
+        val resolver = context.contentResolver
+        val displayName = queryDocumentDisplayName(resolver, uri).orEmpty()
+        val stream = runCatching { resolver.openInputStream(uri) }.getOrNull()
+        if (stream == null) {
+            false
+        } else {
+            runCatching { stream.use { viewModel.importCustomHolidays(displayName, it) } }.getOrDefault(false)
         }
     }
 
@@ -294,8 +310,11 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                 AlarmSettingsPage(
                     settings = settings,
                     customRingtoneName = customRingtoneName,
+                    holidayData = holidayData,
                     onImportCustomRingtone = importCustomRingtone,
                     onRemoveCustomRingtone = viewModel::removeCustomRingtone,
+                    onImportCustomHolidays = importCustomHolidays,
+                    onRemoveCustomHolidays = viewModel::removeCustomHolidays,
                     onUpdate = { viewModel.updateSettings(it) },
                     onBack = { showSettings = false },
                 )
@@ -589,7 +608,6 @@ private fun AlarmEditPage(
         runCatching { ringtonePicker.launch(arrayOf("audio/*")) }
             .onFailure { Toast.makeText(context, R.string.alarm_ringtone_import_failed, Toast.LENGTH_SHORT).show() }
     }
-
     val customDays = remember(customMask) { customMask.toDays() }
     val effectiveDays: Set<DayOfWeek> = when (mode) {
         RepeatMode.ONCE -> emptySet()
@@ -1182,7 +1200,7 @@ private fun RingtoneDialogFooter(
     }
 }
 
-private fun queryRingtoneDisplayName(resolver: ContentResolver, uri: Uri): String? =
+private fun queryDocumentDisplayName(resolver: ContentResolver, uri: Uri): String? =
     runCatching {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
@@ -1218,8 +1236,11 @@ private fun Int.toDays(): Set<DayOfWeek> =
 private fun AlarmSettingsPage(
     settings: ClockSettings,
     customRingtoneName: String?,
+    holidayData: HolidayDataInfo,
     onImportCustomRingtone: (Uri) -> Boolean,
     onRemoveCustomRingtone: () -> Unit,
+    onImportCustomHolidays: (Uri) -> Boolean,
+    onRemoveCustomHolidays: () -> Unit,
     onUpdate: (ClockSettings) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1238,6 +1259,19 @@ private fun AlarmSettingsPage(
     val launchRingtoneImport = {
         runCatching { ringtonePicker.launch(arrayOf("audio/*")) }
             .onFailure { Toast.makeText(context, R.string.alarm_ringtone_import_failed, Toast.LENGTH_SHORT).show() }
+    }
+    val holidayPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            if (onImportCustomHolidays(uri)) {
+                Toast.makeText(context, R.string.settings_holiday_import_success, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, R.string.settings_holiday_import_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val launchHolidayImport = {
+        runCatching { holidayPicker.launch(arrayOf("text/plain")) }
+            .onFailure { Toast.makeText(context, R.string.settings_holiday_import_failed, Toast.LENGTH_SHORT).show() }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1311,6 +1345,16 @@ private fun AlarmSettingsPage(
             item(key = "card-other") {
                 ZenCard {
                     Column {
+                        SettingsRow(
+                            title = stringResource(R.string.settings_holiday_data),
+                            value = holidayData.customName ?: stringResource(
+                                R.string.settings_holiday_value_builtin,
+                                holidayData.startYear,
+                                holidayData.endYear,
+                            ),
+                            onClick = { dialog = SettingsDialog.HOLIDAYS },
+                        )
+                        RowDivider()
                         SettingsRow(
                             title = stringResource(R.string.settings_about),
                             onClick = { dialog = SettingsDialog.ABOUT },
@@ -1395,6 +1439,44 @@ private fun AlarmSettingsPage(
             )
         }
 
+        SettingsDialog.HOLIDAYS -> {
+            val summary = holidaySummaryText(holidayData)
+            InfoDialog(
+                title = stringResource(R.string.settings_holiday_data),
+                content = summary + "\n\n" + stringResource(R.string.settings_holiday_dialog_hint),
+                onDismiss = { dialog = null },
+                footer = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = {
+                                dialog = null
+                                launchHolidayImport()
+                            },
+                        ) {
+                            Text(text = stringResource(R.string.settings_holiday_import))
+                        }
+                        if (holidayData.isCustom) {
+                            TextButton(
+                                onClick = {
+                                    onRemoveCustomHolidays()
+                                    dialog = null
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_holiday_remove_custom),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
         SettingsDialog.ABOUT -> InfoDialog(
             title = stringResource(R.string.settings_about),
             content = stringResource(R.string.settings_about_content),
@@ -1410,6 +1492,27 @@ private fun AlarmSettingsPage(
         null -> Unit
     }
 }
+
+@Composable
+private fun holidaySummaryText(info: HolidayDataInfo): String =
+    if (info.customName != null) {
+        stringResource(
+            R.string.settings_holiday_summary_custom,
+            info.customName,
+            info.startYear,
+            info.endYear,
+            info.offDayCount,
+            info.makeupWorkdayCount,
+        )
+    } else {
+        stringResource(
+            R.string.settings_holiday_summary_builtin,
+            info.startYear,
+            info.endYear,
+            info.offDayCount,
+            info.makeupWorkdayCount,
+        )
+    }
 
 @Composable
 private fun SectionLabel(text: String, modifier: Modifier = Modifier) {

@@ -197,6 +197,16 @@
     <string name="settings_privacy_content">本应用不收集、不上传任何个人信息。所有闹钟、计时器、预设与设置仅保存在本机。\n\n应用不申请网络权限，完全离线运行。</string>
     <string name="settings_version">版本号</string>
 
+    <string name="settings_holiday_data">节假日数据</string>
+    <string name="settings_holiday_value_builtin">内置 %1$d–%2$d 年</string>
+    <string name="settings_holiday_summary_builtin">当前：内置 %1$d–%2$d 年（休 %3$d 天 / 班 %4$d 天）</string>
+    <string name="settings_holiday_summary_custom">当前：自定义「%1$s」（%2$d–%3$d 年，休 %4$d 天 / 班 %5$d 天）</string>
+    <string name="settings_holiday_dialog_hint">可导入 UTF-8 纯文本文件（.txt）扩展或替换节假日数据，每行一条：\nYYYY-MM-DD 休（法定放假日）\nYYYY-MM-DD 班（调休补班日）\n以 # 开头的行会被忽略；导入后所有闹钟按新数据重新计算响铃时间。</string>
+    <string name="settings_holiday_import">导入数据文件</string>
+    <string name="settings_holiday_remove_custom">恢复内置数据</string>
+    <string name="settings_holiday_import_success">已导入节假日数据</string>
+    <string name="settings_holiday_import_failed">导入失败，请检查文件格式是否为「YYYY-MM-DD 休 / 班」</string>
+
     <string name="widget_clock_label">时钟</string>
     <string name="widget_clock_description">桌面数字时钟，显示当前时间、日期与下一条闹钟</string>
     <string name="widget_next_alarm_none">暂无闹钟</string>

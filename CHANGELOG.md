@@ -99,6 +99,7 @@ The format is based on Keep a Changelog.
 - 世界时钟：城市卡片左侧新增拖动把手，长按后上下拖动可调整城市顺序，重排结果持久化保存；读屏用户可通过「上移 / 下移」自定义无障碍操作排序；新增 `WorldClockViewModel.moveCity` / `moveCityBy` 与 3 个对应单测。
 - 闹钟：响铃关闭方式新增「摇动手机关闭」「翻转手机关闭」两个选项（设置页自动出现），响铃页底部显示对应提示文案；新增纯 Kotlin 的 `ShakeDetector` / `FlipDetector` 与 7 个单测（触发、误触抑制、状态复位），`RingActivity` 仅在对应模式下注册加速度传感器并在关闭响铃时释放。
 - 世界时钟：表盘下方新增基准时区按钮，可在「跟随系统」与 29 个常用城市时区之间切换；表盘走时、日期、各城市时差与昨天 / 今天 / 明天标签均按所选基准时区计算并持久化保存；新增 `WorldClockViewModel.baseZoneId` / `setBaseZoneId` 与 3 个对应单测。
+- 节假日数据：闹钟设置页新增「节假日数据」入口与对话框，可查看当前数据覆盖年份、休息日与补班日数量，支持通过系统文件选择器导入离线 UTF-8 文本文件（每行 `YYYY-MM-DD 休` 或 `YYYY-MM-DD 班`，`off` / `work` 为别名，`#` 为注释）扩展或替换内置 2024–2027 年数据，并可一键恢复内置数据；新增 `HolidayDataFormat` / `HolidayDataInfo`、`ChinaHolidays` 可切换的自定义日历覆盖、`ClockRepository` 持久化与 `AlarmViewModel.importCustomHolidays` / `removeCustomHolidays`，导入或恢复后自动重新调度所有闹钟并刷新桌面小组件；`InfoDialog` 支持底部扩展内容；新增 4 个节假日数据格式与导入持久化单测。
 - 桌面小组件：新增 4×2 数字时钟小组件（`widget/ClockWidgetProvider`、`ClockWidgetText`、`res/layout/widget_clock.xml`、`res/xml/clock_widget_info.xml` 与深浅色配色），显示当前时间（24 小时制 `TextClock`）、日期星期与下一条开启的闹钟；点击打开应用并跳到世界时钟页；支持列表 / 时间 / 时区 / 日期变化刷新与午夜自动刷新日期；新增 4 个小组件文案与下一条闹钟计算单测。
 - 闹钟：支持导入本地音频作为自定义铃声（闹钟编辑页与设置页的铃声对话框底部「导入本地音频」），通过系统文件选择器选取后复制到应用私有目录并持久化显示名称，无需存储权限；新增 `AlarmRingtone.CUSTOM`、`CustomRingtoneStore`、`ClockRepository` 自定义铃声名称读写、`AlarmViewModel.customRingtoneName` / `importCustomRingtone` / `removeCustomRingtone`，响铃页优先播放导入的音频并在文件缺失或无法解码时回退内置提示音；删除自定义铃声或文件丢失时自动将相关设置与闹钟回退到内置铃声；新增 7 个自定义铃声单测。
 

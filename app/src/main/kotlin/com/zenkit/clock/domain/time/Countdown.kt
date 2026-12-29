@@ -17,10 +17,17 @@ data class CountdownTimer(
 )
 
 object Countdown {
+    /** Adds two non-negative intervals without wrapping past [Long.MAX_VALUE]. */
+    private fun saturatedAdd(a: Long, b: Long): Long = when {
+        b > 0 && a > Long.MAX_VALUE - b -> Long.MAX_VALUE
+        b < 0 && a < Long.MIN_VALUE - b -> Long.MIN_VALUE
+        else -> a + b
+    }
+
     fun start(durationMillis: Long, nowMillis: Long): CountdownState =
         CountdownState(
             durationMillis = durationMillis.coerceAtLeast(0),
-            endAtMillis = nowMillis + durationMillis.coerceAtLeast(0),
+            endAtMillis = saturatedAdd(nowMillis, durationMillis.coerceAtLeast(0)),
             status = CountdownState.Status.RUNNING,
         )
 
@@ -65,7 +72,7 @@ object Countdown {
         if (state.status == CountdownState.Status.PAUSED) {
             val remaining = state.remainingWhenPausedMillis ?: state.durationMillis
             state.copy(
-                endAtMillis = nowMillis + remaining,
+                endAtMillis = saturatedAdd(nowMillis, remaining),
                 remainingWhenPausedMillis = null,
                 status = CountdownState.Status.RUNNING,
             )

@@ -98,4 +98,23 @@ class CountdownEdgeCaseTest {
         assertEquals(7_500, resumed.endAtMillis)
         assertTrue(resumed.remainingWhenPausedMillis == null)
     }
+
+    @Test
+    fun `huge durations saturate instead of wrapping into an immediately finished timer`() {
+        val started = Countdown.start(durationMillis = Long.MAX_VALUE, nowMillis = 1_000)
+        assertEquals(Long.MAX_VALUE, started.endAtMillis)
+        assertEquals(CountdownState.Status.RUNNING, started.status)
+        assertEquals(Long.MAX_VALUE - 2_000, Countdown.remaining(started, 2_000))
+        assertEquals(CountdownState.Status.RUNNING, Countdown.tick(started, 2_000).status)
+
+        val nearMax = CountdownState(
+            durationMillis = Long.MAX_VALUE,
+            remainingWhenPausedMillis = Long.MAX_VALUE,
+            status = CountdownState.Status.PAUSED,
+        )
+        val resumed = Countdown.resume(nearMax, nowMillis = 5_000)
+        assertEquals(Long.MAX_VALUE, resumed.endAtMillis)
+        assertEquals(CountdownState.Status.RUNNING, resumed.status)
+        assertEquals(Long.MAX_VALUE, resumed.durationMillis)
+    }
 }

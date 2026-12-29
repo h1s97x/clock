@@ -63,6 +63,7 @@ The format is based on Keep a Changelog.
 - 动效基础 `ui/ClockMotion.kt`：统一时长（150 / 260 / 420 / 520ms）与弹簧参数、按压缩放（`rememberPressedScale`）、触感反馈（`rememberClockHaptics`：CLOCK_TICK / CONTEXT_CLICK / CONFIRM）、`Modifier.clickableWithFeedback`（涟漪 + 缩放 + 触感）。
 - `ui/Ticker.kt`：帧同步时钟状态 `rememberFrameClockState`（在 Canvas 绘制阶段读取，走时只重绘不重组）、单调时钟 `rememberElapsedRealtime`（可暂停），以及对齐整秒的 `rememberWallClockMillis`。
 - 空状态插图组件 `EmptyState`（双层同心圆 + 图标，首次出现淡入 + 弹簧缩放）与可复用动效容器 `AnimatedExpand`。
+- 无障碍语义：`ActionIcon` / `ClockSwitch` 新增 `contentDescription` 参数；返回键、闹钟列表设置齿轮、编辑页删除键、闹钟开关（含具体时间）、法定节假日 / 稍后提醒 / 即将响铃通知 / 铃声渐响开关、计时器预设编辑 / 删除按钮、世界时钟城市移除按钮（含城市名）均带读屏标签；星期圆钮改用 `toggleable(Role.Checkbox)` 并播报「星期一…星期日」；重复选项胶囊与 `ChoiceDialog` 选项改用 `selectable(Role.RadioButton)`；滚轮选择器新增 `contentDescription`、`stateDescription`（当前值）与「增加 / 减小」自定义无障碍操作；秒表三个控件按钮以 `contentDescription` 播报并隐藏重复的文字标签；世界时钟大表盘说明行播报「时区 + 时间 + 日期」。
 
 ### Changed
 
@@ -74,9 +75,12 @@ The format is based on Keep a Changelog.
 - 秒表：刻度表盘重绘（径向渐变盘面、外圈进度环、60 刻度、5–60 数字、小分钟盘、蓝色扫描指针 + 脉冲）；运行时数字变蓝并随状态缩放，控件按压 0.92 / 0.90 与彩色圆底切换；计次列表逐行入场（淡入 + 上滑 + 展开），最快 / 最慢 `TagPill` 弹性进入，空计次提示。
 - 计时器：滚轮选择器加入选中带、渐隐邻项与逐格 CLOCK_TICK 触感；运行中卡片按状态渐变容器色 / 状态文字 / 数字颜色，进度条平滑推进与暂停降透明，完成后数字呼吸脉冲；预设卡片按压反馈与编辑/删除按钮按压 0.82，列表项 `animateItem()`。
 - 深色模式：全部界面改用色板 / ColorScheme 取色，卡片深色下无阴影改描边，导航容器、输入框、对话框、表盘与选区均提供深色配色。
+- 走时刷新与重组范围：`ui/Ticker.kt` 新增帧同步的单调时钟状态 `rememberElapsedRealtimeState`（`withFrameMillis`），`rememberWallClockMillis` 新增 `active` 开关；秒表运行态改为帧同步并把时间读取下放到表盘 item，仅表盘随帧重组；计时器页仅在有运行中计时器时才按 100ms 走时（暂停 / 待开始 / 已完成时不再空转）；世界时钟刷新间隔由 200ms 放宽为整秒对齐的 1 秒（卡片只显示 HH:mm 与日期标签）。
 
 ### Fixed
 
+- 删除常用计时器无二次确认、易误触：现在弹出确认框（显示预设名称，取消 / 删除）。
+- 计时器预设空态文案「点击右上角『添加』创建」与实际按钮位置不符，改为「点击上方『添加』创建」。
 - 秒表表盘蓝色扫描指针及光晕压住顶部「60」数字：指针改到数字环与刻度之间的空白带（半径 0.785–0.845），收窄光晕并缩小圆点与脉冲半径。
 - 世界时钟「添加城市」搜索框未跟随主题配色：补齐与计时器预设 / 闹钟名称输入框一致的边框色、底色（`editorField`）与光标色。
 - 深色模式下 Material 组件可能露出的默认紫灰派生色：`lightColorScheme` / `darkColorScheme` 显式补齐全部 surface 容器与反色令牌。

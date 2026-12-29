@@ -150,6 +150,30 @@ class TimerViewModelTest {
     }
 
     @Test
+    fun `tick reports newly finished timer ids once and reload stays silent`() {
+        val store = InMemoryKeyValueStore()
+        val time = FakeTimeSource(nowMillis = 1_000)
+        val viewModel = create(store, time)
+        val shortId = assertNotNull(viewModel.addTimer(5_000))
+        val longId = assertNotNull(viewModel.addTimer(20_000))
+
+        assertTrue(viewModel.tick(3_000).isEmpty())
+        assertEquals(listOf(shortId), viewModel.tick(6_000))
+        // Already finished timers are not reported again on later ticks.
+        assertEquals(emptyList(), viewModel.tick(7_000))
+
+        // Background finish persisted by the receiver then reloaded: no in-app alert id.
+        time.nowMillis = 30_000
+        val stored = ClockRepository(store).loadTimers()
+            .map { it.copy(state = it.state.copy(status = CountdownState.Status.FINISHED)) }
+        ClockRepository(store).saveTimers(stored)
+        viewModel.reloadFromRepository()
+
+        assertEquals(emptyList(), viewModel.tick(31_000))
+        assertEquals(setOf(shortId, longId), viewModel.timers.value.map { it.id }.toSet())
+    }
+
+    @Test
     fun `stored max long ids do not overflow new timer or preset ids`() {
         val store = InMemoryKeyValueStore()
         val repository = ClockRepository(store)

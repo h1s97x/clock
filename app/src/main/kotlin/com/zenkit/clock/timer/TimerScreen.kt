@@ -46,7 +46,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -120,21 +119,12 @@ fun TimerScreen(viewModel: TimerViewModel) {
     // Only tick while at least one timer is running; idle / paused / finished cards are static.
     val hasRunning = timers.any { it.state.status == CountdownState.Status.RUNNING }
     val now = rememberWallClockMillis(100L, active = hasRunning)
-    LaunchedEffect(now) { viewModel.tick(now) }
-
     // Short beep + vibration when a timer finishes while this screen is visible
-    // (background finishes are handled by TimerReceiver's notification).
-    val previousStatus = remember { mutableStateMapOf<Long, CountdownState.Status>() }
-    LaunchedEffect(timers) {
-        val presentIds = timers.map { it.id }.toSet()
-        previousStatus.keys.retainAll(presentIds)
-        timers.forEach { timer ->
-            val previous = previousStatus[timer.id]
-            val status = timer.state.status
-            if (previous == CountdownState.Status.RUNNING && status == CountdownState.Status.FINISHED) {
-                TimerAlert.trigger(context)
-            }
-            previousStatus[timer.id] = status
+    // (background finishes are handled by TimerReceiver's notification, so a state reload
+    // on resume must not re-trigger the in-app alert for an already finished timer).
+    LaunchedEffect(now) {
+        if (viewModel.tick(now).isNotEmpty()) {
+            TimerAlert.trigger(context)
         }
     }
 

@@ -61,18 +61,31 @@ class TimerViewModel(
         if (stored != _timers.value) _timers.value = stored
     }
 
-    fun tick(nowMillis: Long) {
+    /**
+     * Advances running timers to [nowMillis] and returns the ids that just transitioned from
+     * RUNNING to FINISHED during this call, so the visible screen can play its in-app alert once.
+     * States restored by [reloadFromRepository] never show up here: background finishes were
+     * already announced by the timer receiver's notification.
+     */
+    fun tick(nowMillis: Long): List<Long> {
         var changed = false
+        val finished = mutableListOf<Long>()
         val updated = _timers.value.map { timer ->
             val ticked = Countdown.tick(timer.state, nowMillis)
             if (ticked != timer.state) {
                 changed = true
+                if (timer.state.status == CountdownState.Status.RUNNING &&
+                    ticked.status == CountdownState.Status.FINISHED
+                ) {
+                    finished += timer.id
+                }
                 timer.copy(state = ticked)
             } else {
                 timer
             }
         }
         if (changed) update(updated)
+        return finished
     }
 
     fun remainingOf(timer: CountdownTimer, nowMillis: Long): Long =

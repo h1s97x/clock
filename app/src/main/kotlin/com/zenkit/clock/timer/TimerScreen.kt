@@ -1,5 +1,9 @@
 package com.zenkit.clock.timer
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -62,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.clock.R
+import com.zenkit.clock.alarm.AlarmNotifier
 import com.zenkit.clock.domain.time.Countdown
 import com.zenkit.clock.domain.time.CountdownState
 import com.zenkit.clock.domain.time.CountdownTimer
@@ -104,6 +109,13 @@ fun TimerScreen(viewModel: TimerViewModel) {
     val timers by viewModel.timers.collectAsState()
     val presets by viewModel.presets.collectAsState()
     val context = LocalContext.current
+    // Background timer completion alerts are delivered as notifications; ask before starting one.
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlarmNotifier.canPostNotifications(context)) {
+            runCatching { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
 
     // Only tick while at least one timer is running; idle / paused / finished cards are static.
     val hasRunning = timers.any { it.state.status == CountdownState.Status.RUNNING }
@@ -162,10 +174,10 @@ fun TimerScreen(viewModel: TimerViewModel) {
                     ActiveTimerCard(
                         timer = timer,
                         nowMillis = now,
-                        onStart = { viewModel.start(timer.id) },
+                        onStart = { ensureNotificationPermission(); viewModel.start(timer.id) },
                         onPause = { viewModel.pause(timer.id) },
-                        onResume = { viewModel.resume(timer.id) },
-                        onRestart = { viewModel.restart(timer.id) },
+                        onResume = { ensureNotificationPermission(); viewModel.resume(timer.id) },
+                        onRestart = { ensureNotificationPermission(); viewModel.restart(timer.id) },
                         onClose = { viewModel.remove(timer.id) },
                         modifier = Modifier.animateItem(),
                     )
@@ -264,7 +276,7 @@ fun TimerScreen(viewModel: TimerViewModel) {
                 items(presets, key = { "preset-${it.id}" }) { preset ->
                     PresetRow(
                         preset = preset,
-                        onStart = { viewModel.startPreset(preset) },
+                        onStart = { ensureNotificationPermission(); viewModel.startPreset(preset) },
                         onEdit = {
                             val parts = TimeFormat.splitDuration(preset.durationMillis)
                             presetDraft = PresetDraft(
@@ -284,7 +296,10 @@ fun TimerScreen(viewModel: TimerViewModel) {
 
         ClockFab(
             onClick = {
-                if (totalMillis > 0) viewModel.addTimer(totalMillis, startNow = true)
+                if (totalMillis > 0) {
+                    ensureNotificationPermission()
+                    viewModel.addTimer(totalMillis, startNow = true)
+                }
             },
             icon = ActionIconType.PLAY,
             contentDescription = stringResource(R.string.timer_start_custom),

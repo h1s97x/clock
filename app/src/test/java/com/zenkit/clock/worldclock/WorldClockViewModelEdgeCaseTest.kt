@@ -145,4 +145,20 @@ class WorldClockViewModelEdgeCaseTest {
         assertEquals(initial, viewModel.zoneIds.value)
         assertEquals(initial, ClockRepository(store).loadWorldZoneIds())
     }
+
+    @Test
+    fun `zone ids are canonicalized so equivalent spellings cannot be added twice`() {
+        val viewModel = WorldClockViewModel(ClockRepository(InMemoryKeyValueStore()))
+        val original = viewModel.zoneIds.value
+
+        viewModel.addCity("GMT+8")
+        viewModel.addCity(" GMT+08:00 ")
+        assertEquals(original + "GMT+08:00", viewModel.zoneIds.value)
+
+        assertTrue(viewModel.moveCityBy("GMT+8", -1))
+        assertEquals("GMT+08:00", viewModel.zoneIds.value[original.lastIndex])
+
+        viewModel.removeCity("GMT+8")
+        assertEquals(original, viewModel.zoneIds.value)
+    }
 }

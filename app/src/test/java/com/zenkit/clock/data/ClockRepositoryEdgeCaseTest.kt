@@ -13,10 +13,10 @@ class ClockRepositoryEdgeCaseTest {
         val store = InMemoryKeyValueStore()
         store.putString(
             ClockRepository.KEY_WORLD_ZONES,
-            "  Asia/Tokyo  \n\nAsia/Tokyo\nNot/AZone\n  Europe/Paris \r\n",
+            "  Asia/Tokyo  \n\nAsia/Tokyo\nNot/AZone\n  Europe/Paris \r\nGMT+8\nGMT+08:00\n",
         )
         val repository = ClockRepository(store)
-        assertEquals(listOf("Asia/Tokyo", "Europe/Paris"), repository.loadWorldZoneIds())
+        assertEquals(listOf("Asia/Tokyo", "Europe/Paris", "GMT+08:00"), repository.loadWorldZoneIds())
 
         repository.saveWorldZoneIds(listOf(" Asia/Tokyo ", "", "Europe/Paris", "Asia/Tokyo"))
         assertEquals("Asia/Tokyo\nEurope/Paris", store.getString(ClockRepository.KEY_WORLD_ZONES))

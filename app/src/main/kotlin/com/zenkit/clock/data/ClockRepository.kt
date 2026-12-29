@@ -15,9 +15,9 @@ class ClockRepository(
 ) {
     fun loadWorldZoneIds(): List<String> {
         val raw = store.getString(KEY_WORLD_ZONES) ?: return DEFAULT_WORLD_ZONE_IDS
-        return StateCodec.decodeZoneIds(raw).filter { zoneId ->
-            runCatching { ZoneId.of(zoneId) }.isSuccess
-        }
+        return StateCodec.decodeZoneIds(raw)
+            .mapNotNull { zoneId -> runCatching { ZoneId.of(zoneId).id }.getOrNull() }
+            .distinct()
     }
 
     fun saveWorldZoneIds(ids: List<String>) {

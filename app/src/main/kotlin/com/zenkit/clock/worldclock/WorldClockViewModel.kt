@@ -28,16 +28,22 @@ class WorldClockViewModel(
     }
 
     fun addCity(zoneId: String) {
-        val normalized = zoneId.trim()
-        if (normalized.isEmpty() || normalized in _zoneIds.value) return
-        if (runCatching { ZoneId.of(normalized) }.isFailure) return
-        update(_zoneIds.value + normalized)
+        val canonical = canonicalZoneId(zoneId) ?: return
+        if (canonical in _zoneIds.value) return
+        update(_zoneIds.value + canonical)
     }
 
     fun removeCity(zoneId: String) {
         val normalized = zoneId.trim()
-        if (normalized !in _zoneIds.value) return
-        update(_zoneIds.value - normalized)
+        val target = canonicalZoneId(normalized)?.takeIf { it in _zoneIds.value } ?: normalized
+        if (target !in _zoneIds.value) return
+        update(_zoneIds.value - target)
+    }
+
+    private fun canonicalZoneId(zoneId: String): String? {
+        val trimmed = zoneId.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching { ZoneId.of(trimmed).id }.getOrNull()
     }
 
     /** Moves the city at [fromIndex] to [toIndex] (clamped to the list bounds); returns false for no-ops. */
@@ -56,7 +62,9 @@ class WorldClockViewModel(
     /** Shifts the city at [zoneId] by [delta] slots (e.g. -1 = up, +1 = down). */
     fun moveCityBy(zoneId: String, delta: Int): Boolean {
         val current = _zoneIds.value
-        val index = current.indexOf(zoneId.trim())
+        val normalized = zoneId.trim()
+        val targetId = canonicalZoneId(normalized)?.takeIf { it in current } ?: normalized
+        val index = current.indexOf(targetId)
         if (index < 0) return false
         // Widen before adding so extreme deltas cannot overflow into the opposite direction.
         val target = (index.toLong() + delta).coerceIn(0L, current.lastIndex.toLong()).toInt()

@@ -3,6 +3,8 @@ package com.zenkit.clock.data
 import com.zenkit.clock.domain.time.Alarm
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.CountdownTimer
+import com.zenkit.clock.domain.time.HolidayCalendar
+import com.zenkit.clock.domain.time.HolidayDataFormat
 import com.zenkit.clock.domain.time.StopwatchState
 import com.zenkit.clock.domain.time.TimerPreset
 import com.zenkit.clock.domain.time.TimerPresets
@@ -103,6 +105,17 @@ class ClockRepository(
     /** Raw text of the user-imported holiday data file, or null/blank when using the bundled data. */
     fun loadCustomHolidayText(): String? =
         store.getString(KEY_CUSTOM_HOLIDAY_TEXT)?.takeIf { it.isNotBlank() }
+
+    /**
+     * Parses the persisted custom holiday file, clearing malformed records so they do not linger.
+     * Returns null when no custom data is stored or the stored text is invalid.
+     */
+    fun loadCustomHolidayCalendar(): HolidayCalendar? {
+        val stored = loadCustomHolidayText() ?: return null
+        val parsed = HolidayDataFormat.parse(stored)
+        if (parsed == null) clearCustomHolidayData()
+        return parsed
+    }
 
     /** Display name of the imported holiday data file, or null when no name was recorded. */
     fun loadCustomHolidayName(): String? =

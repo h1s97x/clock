@@ -5,7 +5,6 @@ import com.zenkit.clock.alarm.AlarmNotifier
 import com.zenkit.clock.alarm.AlarmPlanner
 import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.CountdownState
-import com.zenkit.clock.domain.time.HolidayDataFormat
 import com.zenkit.clock.timer.TimerNotifier
 
 class ClockApplication : Application() {
@@ -24,8 +23,7 @@ class ClockApplication : Application() {
 
     /** Restores imported holiday data before any alarm scheduling happens. */
     private fun applyStoredHolidayData() {
-        val saved = container.repository.loadCustomHolidayText()
-        ChinaHolidays.setCustomCalendar(saved?.let { HolidayDataFormat.parse(it) })
+        ChinaHolidays.setCustomCalendar(container.repository.loadCustomHolidayCalendar())
     }
 
     /** Re-arms enabled alarms and clears stale ones (including holiday rules and upcoming reminders); safe to repeat. */

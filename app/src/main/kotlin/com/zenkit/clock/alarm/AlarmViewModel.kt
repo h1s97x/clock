@@ -66,9 +66,7 @@ class AlarmViewModel(
 
     /** Restores the imported holiday override (if any) so alarm triggers match the persisted data. */
     private fun syncHolidayDataFromRepository() {
-        val stored = repository.loadCustomHolidayText()
-        val parsed = stored?.let { HolidayDataFormat.parse(it) }
-        if (stored != null && parsed == null) repository.clearCustomHolidayData()
+        val parsed = repository.loadCustomHolidayCalendar()
         ChinaHolidays.setCustomCalendar(parsed)
         val customName = if (parsed != null) {
             repository.loadCustomHolidayName() ?: HolidayDataFormat.DEFAULT_DISPLAY_NAME

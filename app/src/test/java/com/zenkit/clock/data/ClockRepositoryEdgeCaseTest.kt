@@ -1,8 +1,11 @@
 package com.zenkit.clock.data
 
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ClockRepositoryEdgeCaseTest {
     @Test
@@ -88,5 +91,26 @@ class ClockRepositoryEdgeCaseTest {
         repository.clearCustomHolidayData()
         assertNull(repository.loadCustomHolidayText())
         assertNull(repository.loadCustomHolidayName())
+    }
+
+    @Test
+    fun `loading custom holiday calendar parses valid data and clears malformed records`() {
+        val store = InMemoryKeyValueStore()
+        val repository = ClockRepository(store)
+        assertNull(repository.loadCustomHolidayCalendar())
+
+        repository.saveCustomHolidayData("2027-01-01 休\n2027-01-02 班", "  2027  ")
+        val calendar = repository.loadCustomHolidayCalendar()
+        assertNotNull(calendar)
+        assertTrue(calendar.isHoliday(LocalDate.of(2027, 1, 1)))
+        assertTrue(calendar.isMakeupWorkday(LocalDate.of(2027, 1, 2)))
+        assertEquals("2027", repository.loadCustomHolidayName())
+
+        store.putString(ClockRepository.KEY_CUSTOM_HOLIDAY_TEXT, "not a holiday file")
+        store.putString(ClockRepository.KEY_CUSTOM_HOLIDAY_NAME, "坏文件")
+        assertNull(repository.loadCustomHolidayCalendar())
+        assertNull(repository.loadCustomHolidayText())
+        assertNull(repository.loadCustomHolidayName())
+        assertEquals("", store.getString(ClockRepository.KEY_CUSTOM_HOLIDAY_TEXT))
     }
 }

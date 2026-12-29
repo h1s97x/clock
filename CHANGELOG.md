@@ -9,7 +9,7 @@ The format is based on Keep a Changelog.
 ### 变更
 
 - 版本号升级：`VERSION_NAME=0.0.2`、`VERSION_CODE=2`，包名 / `applicationId` 未改动。
-- 本版包含：秒表跨重启恢复为暂停并保留最后已知读数、忽略更新不存在的闹钟、规范化世界时钟城市与时区输入、修复超大时长格式化与城市移动索引溢出、新增 104 个纯逻辑边界单测（合计 44 个测试类 / 284 项，全部通过）、新增 `docs/ACCEPTANCE.md` 真机 / 模拟器验收步骤并在 README / TODO 中链接。
+- 本版包含：秒表跨重启恢复为暂停并保留最后已知读数、忽略更新不存在的闹钟、规范化世界时钟城市与时区输入、修复超大时长格式化与城市移动索引溢出、避免通知点击意图复用、自定义铃声替换失败保留旧文件、新增 106 个纯逻辑边界单测（合计 44 个测试类 / 286 项，全部通过）、新增 `docs/ACCEPTANCE.md` 真机 / 模拟器验收步骤并在 README / TODO 中链接。
 
 ## [Unreleased]
 
@@ -114,7 +114,7 @@ The format is based on Keep a Changelog.
 - 自定义铃声：导入本地音频改为优先通过系统文件选择器 `OpenDocument` 并 `takePersistableUriPermission` 持久化只读 URI 权限（重启应用 / 设备后仍可播放），不可持久化时回退为复制到私有目录；`ClockRepository` 与 `AlarmViewModel` 新增自定义铃声 URI 读写与 `setCustomRingtoneUri`，不可读的 URI 在启动时自动清理并回退内置铃声，删除时释放持久化权限。
 - 世界时钟：`CityCatalog` 改为从系统 tzdb 读取全部时区（约 600 个），叠加中文城市 / 时区名映射，其余回退为时区尾段名称，按拼音 A–Z（含 `#`）分组并支持中文、英文、拼音、首字母与时区 ID 搜索；UTC 偏移随夏令时实时计算；基准时区与添加城市对话框均支持全量时区；新增 `WorldClockFold` 与顶部折叠头部，列表上滑时 Canvas 模拟表盘平滑折叠为数字时钟、说明行淡出，回滑还原；新增 4 个城市目录单测与 `WorldClockFold` 单测。
 
-- 测试覆盖补强：围绕纯逻辑层新增 13 个边界测试类，覆盖日历归一 / 跨年 / 闰日 / 夏令时与全假日无解、计时器与秒表异常状态恢复、渐响曲线、时间与节假日文本格式、状态编码容错（重复 id、缺字段、越界值、转义往返）、仓储空白与非法值过滤（时区列表、基准时区、铃声引用、节假日数据）、全量城市目录搜索与分组、世界时钟折叠动画刻度、城市增删移与基准时区持久化、闹钟调度与桌面小组件文案，共新增 104 个 JVM 单测（当前合计 44 个测试类 / 284 项，全部通过）。
+- 测试覆盖补强：围绕纯逻辑层新增 13 个边界测试类，覆盖日历归一 / 跨年 / 闰日 / 夏令时与全假日无解、计时器与秒表异常状态恢复、渐响曲线、时间与节假日文本格式、状态编码容错（重复 id、缺字段、越界值、转义往返）、仓储空白与非法值过滤（时区列表、基准时区、铃声引用、节假日数据）、全量城市目录搜索与分组、世界时钟折叠动画刻度、城市增删移与基准时区持久化、闹钟调度与桌面小组件文案，共新增 106 个 JVM 单测（当前合计 44 个测试类 / 286 项，全部通过）。
 
 ### Fixed
 
@@ -127,6 +127,9 @@ The format is based on Keep a Changelog.
 - 世界时钟城市与基准时区输入未规范化：`addCity` / `removeCity` / `moveCityBy` 与 `setBaseZoneId` 改为先去首尾空白，空串或重复城市直接忽略，`setBaseZoneId` 用 `ZoneId.of(...).id` 规范形式保存、非法时区返回 false 且不改动当前值；新增 1 个单测。
 - 超大时长格式化溢出：`TimeFormat.formatCountdown` / `formatDistanceToAlarm` 的向上取整改为 `(total - 1) / unit + 1`，`splitDuration` 小时数钳制到 `Int.MAX_VALUE`，避免接近 `Long.MAX_VALUE` 的时长取整溢出成负数或小时回绕；新增 1 个单测。
 - 世界时钟城市上下移动索引溢出：`moveCityBy` 用 `Long` 计算目标下标后再钳制到列表范围，避免极端 `delta` 与 `index` 相加溢出成负值把城市误移到列表首部；新增 1 个单测。
+- 通知点击意图可能互相覆盖：`AlarmNotifier` 的即将响铃通知与 `TimerNotifier` 的计时器完成通知都指向 `MainActivity` 且原先未设置 data URI，闹钟与计时器 id 相同时会复用同一 `PendingIntent` 并互相覆盖 extras；现在分别带上 `zenkitclock://upcoming-alarm/{id}` 与 `zenkitclock://finished-timer/{id}` 唯一 data URI（待真机点击确认）。
+- 自定义铃声替换失败可能丢失旧文件：`CustomRingtoneStore.save` 改为先把旧文件改名为 `.bak` 再替换，任一步失败时恢复旧文件并清理 `.tmp` / `.bak`，`clear` 同步清理备份文件；新增读取流中途抛异常时保留旧文件且无残留临时文件的单测。
+- 秒表持久化负启动时间戳：`StateCodec.decodeStopwatch` 丢弃负的 `startedAt`，`RUNNING` 记录按缺失启动时间归一为暂停状态，避免异常数据导致读数计算错误；新增 1 个单测。
 
 ### Docs
 

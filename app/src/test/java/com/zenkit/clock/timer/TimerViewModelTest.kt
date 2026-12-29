@@ -2,7 +2,10 @@ package com.zenkit.clock.timer
 
 import com.zenkit.clock.data.ClockRepository
 import com.zenkit.clock.data.InMemoryKeyValueStore
+import com.zenkit.clock.domain.time.Countdown
 import com.zenkit.clock.domain.time.CountdownState
+import com.zenkit.clock.domain.time.CountdownTimer
+import com.zenkit.clock.domain.time.TimerPreset
 import com.zenkit.clock.testing.FakeTimeSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -144,5 +147,32 @@ class TimerViewModelTest {
         assertEquals(CountdownState.Status.FINISHED, viewModel.timers.value.single().state.status)
         val next = assertNotNull(viewModel.addTimer(10_000))
         assertEquals(id + 1L, next)
+    }
+
+    @Test
+    fun `stored max long ids do not overflow new timer or preset ids`() {
+        val store = InMemoryKeyValueStore()
+        val repository = ClockRepository(store)
+        repository.saveTimers(
+            listOf(
+                CountdownTimer(id = 1L, state = Countdown.reset(10_000)),
+                CountdownTimer(id = Long.MAX_VALUE, state = Countdown.reset(20_000)),
+            ),
+        )
+        repository.savePresets(
+            listOf(
+                TimerPreset(id = 1L, name = "一", durationMillis = 10_000),
+                TimerPreset(id = Long.MAX_VALUE, name = "最大", durationMillis = 20_000),
+            ),
+        )
+        val viewModel = create(store)
+
+        val timerId = assertNotNull(viewModel.addTimer(30_000))
+        val preset = assertNotNull(viewModel.savePreset("新预设", 40_000))
+
+        assertEquals(2L, timerId)
+        assertEquals(2L, preset.id)
+        assertTrue(viewModel.timers.value.any { it.id == Long.MAX_VALUE })
+        assertTrue(viewModel.presets.value.any { it.id == Long.MAX_VALUE })
     }
 }

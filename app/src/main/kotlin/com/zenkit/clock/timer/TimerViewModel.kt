@@ -5,6 +5,7 @@ import com.zenkit.clock.data.ClockRepository
 import com.zenkit.clock.domain.time.Countdown
 import com.zenkit.clock.domain.time.CountdownState
 import com.zenkit.clock.domain.time.CountdownTimer
+import com.zenkit.clock.domain.time.StoredIds
 import com.zenkit.clock.domain.time.TimeSource
 import com.zenkit.clock.domain.time.TimerPreset
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,13 +23,10 @@ class TimerViewModel(
     private val _presets = MutableStateFlow(repository.loadPresets())
     val presets: StateFlow<List<TimerPreset>> = _presets.asStateFlow()
 
-    private var nextId: Long = (_timers.value.maxOfOrNull { it.id } ?: 0L) + 1L
-    private var nextPresetId: Long = (_presets.value.maxOfOrNull { it.id } ?: 0L) + 1L
-
     fun addTimer(durationMillis: Long, startNow: Boolean = true, label: String = ""): Long? {
         val duration = durationMillis.coerceAtLeast(0)
         if (duration <= 0) return null
-        val id = nextId++
+        val id = StoredIds.nextAvailable(_timers.value.map { it.id })
         val state = if (startNow) {
             Countdown.start(duration, timeSource.nowMillis())
         } else {
@@ -61,8 +59,6 @@ class TimerViewModel(
     fun reloadFromRepository() {
         val stored = repository.loadTimers()
         if (stored != _timers.value) _timers.value = stored
-        val maxId = stored.maxOfOrNull { it.id } ?: 0L
-        if (maxId >= nextId) nextId = maxId + 1L
     }
 
     fun tick(nowMillis: Long) {
@@ -93,7 +89,11 @@ class TimerViewModel(
         val duration = durationMillis.coerceAtLeast(0)
         if (trimmed.isEmpty() || duration <= 0) return null
         val saved = if (id == 0L) {
-            TimerPreset(id = nextPresetId++, name = trimmed, durationMillis = duration)
+            TimerPreset(
+                id = StoredIds.nextAvailable(_presets.value.map { it.id }),
+                name = trimmed,
+                durationMillis = duration,
+            )
         } else {
             if (_presets.value.none { it.id == id }) return null
             TimerPreset(id = id, name = trimmed, durationMillis = duration)

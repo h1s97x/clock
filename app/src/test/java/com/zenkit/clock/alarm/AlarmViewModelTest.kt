@@ -229,4 +229,22 @@ class AlarmViewModelTest {
         assertEquals(alarm.id + 1L, next.id)
         assertTrue(f.scheduler.cancelled.isEmpty())
     }
+
+    @Test
+    fun `stored max long id does not overflow new alarm ids`() {
+        val store = InMemoryKeyValueStore()
+        ClockRepository(store).saveAlarms(
+            listOf(
+                Alarm(id = 1L, hour = 8, minute = 0, enabled = false),
+                Alarm(id = Long.MAX_VALUE, hour = 9, minute = 0, enabled = false),
+            ),
+        )
+        val f = Fixture(store = store, zone = zone)
+        val viewModel = f.viewModel()
+
+        val saved = viewModel.saveAlarm(Alarm(hour = 10, minute = 0, enabled = false))
+
+        assertEquals(2L, saved.id)
+        assertEquals(setOf(1L, 2L, Long.MAX_VALUE), viewModel.alarms.value.map { it.id }.toSet())
+    }
 }

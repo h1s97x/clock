@@ -10,6 +10,7 @@ import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.HolidayCalendar
 import com.zenkit.clock.domain.time.HolidayDataFormat
 import com.zenkit.clock.domain.time.HolidayDataInfo
+import com.zenkit.clock.domain.time.StoredIds
 import com.zenkit.clock.domain.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,8 +56,6 @@ class AlarmViewModel(
 
     private val _holidayData = MutableStateFlow(HolidayDataInfo.from(ChinaHolidays.builtin, null))
     val holidayData: StateFlow<HolidayDataInfo> = _holidayData.asStateFlow()
-
-    private var nextId: Long = (_alarms.value.maxOfOrNull { it.id } ?: 0L) + 1L
 
     init {
         syncHolidayDataFromRepository()
@@ -156,7 +155,11 @@ class AlarmViewModel(
         val isNew = normalized.id == 0L
         // Updating an alarm that no longer exists must not schedule a phantom entry.
         if (!isNew && _alarms.value.none { it.id == normalized.id }) return normalized
-        val saved = if (isNew) normalized.copy(id = nextId++) else normalized
+        val saved = if (isNew) {
+            normalized.copy(id = StoredIds.nextAvailable(_alarms.value.map { it.id }))
+        } else {
+            normalized
+        }
         val updated = if (isNew) {
             _alarms.value + saved
         } else {
@@ -174,8 +177,6 @@ class AlarmViewModel(
     fun reloadFromRepository() {
         val stored = repository.loadAlarms()
         if (stored != _alarms.value) _alarms.value = stored
-        val maxId = stored.maxOfOrNull { it.id } ?: 0L
-        if (maxId >= nextId) nextId = maxId + 1L
     }
 
     fun toggle(alarm: Alarm, enabled: Boolean) {

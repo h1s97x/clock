@@ -132,6 +132,7 @@ The format is based on Keep a Changelog.
 - 后台响铃 / 计时结束后界面可能残留旧状态：一次性闹钟到点后由 `AlarmReceiver` 在仓储中禁用、计时器到点后由 `TimerReceiver` 标记完成，但存活的 `AlarmViewModel` / `TimerViewModel` 未重新读取；新增 `reloadFromRepository()`，并在 `ClockApp` 监听 `ON_RESUME` 时刷新闹钟与计时器列表；各新增 1 个单测。
 - 桌面时钟小组件下一条闹钟不随一次性闹钟响铃更新：`AlarmReceiver.handleFire` 持久化禁用状态后调用 `ClockWidgetProvider.requestRefresh`，让桌面小组件立即重算下一条闹钟（待真机确认）。
 - 世界时钟时区 ID 等价写法可能重复添加：`ClockRepository.loadWorldZoneIds` 改为按 `ZoneId.of(...).id` 规范并去重，`WorldClockViewModel.addCity` / `removeCity` / `moveCityBy` 统一规范化输入（如 `GMT+8` 与 `GMT+08:00` 视为同一时区）；新增 1 个单测并扩充仓储加载断言。
+- 计时器首装启动时未请求通知权限：Android 13+ 用户首次开始 / 继续 / 重启 / 新建计时器或从预设开始时，`TimerScreen` 会像闹钟页一样请求 `POST_NOTIFICATIONS`，避免未授权时后台到点通知与提示音被静默跳过；用户拒绝时仍会把计时器标记为完成，但无通知（待真机确认）。
 - 秒表持久化负启动时间戳：`StateCodec.decodeStopwatch` 丢弃负的 `startedAt`，`RUNNING` 记录按缺失启动时间归一为暂停状态，避免异常数据导致读数计算错误；新增 1 个单测。
 
 ### Docs

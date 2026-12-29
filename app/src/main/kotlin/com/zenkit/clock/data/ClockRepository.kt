@@ -71,7 +71,16 @@ class ClockRepository(
         store.putString(KEY_SETTINGS, StateCodec.encodeSettings(settings))
     }
 
+    /** Display name of the imported custom ringtone, or null when no name was recorded. */
+    fun loadCustomRingtoneName(): String? =
+        store.getString(KEY_CUSTOM_RINGTONE_NAME)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun saveCustomRingtoneName(name: String?) {
+        store.putString(KEY_CUSTOM_RINGTONE_NAME, name?.trim().orEmpty())
+    }
+
     companion object {
+        const val KEY_CUSTOM_RINGTONE_NAME = "custom_ringtone_name"
         const val KEY_WORLD_ZONES = "world_zone_ids"
         const val KEY_WORLD_BASE_ZONE = "world_base_zone"
         const val KEY_STOPWATCH = "stopwatch_state"

@@ -153,6 +153,13 @@
     <string name="alarm_ringtone_morning">晨光</string>
     <string name="alarm_ringtone_breeze">微风</string>
     <string name="alarm_ringtone_bell">铃音</string>
+    <string name="alarm_ringtone_custom">自定义铃声</string>
+    <string name="alarm_ringtone_custom_named">自定义：%1$s</string>
+    <string name="alarm_ringtone_import">导入本地音频</string>
+    <string name="alarm_ringtone_import_hint">支持 MP3、M4A、WAV、OGG 等音频格式</string>
+    <string name="alarm_ringtone_remove_custom">删除自定义铃声</string>
+    <string name="alarm_ringtone_import_success">已导入自定义铃声</string>
+    <string name="alarm_ringtone_import_failed">导入失败，请检查所选音频文件</string>
     <string name="alarm_vibrate_dialog_title">振动方式</string>
     <string name="alarm_vibrate_default">默认</string>
     <string name="alarm_vibrate_strong">强</string>

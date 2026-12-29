@@ -1,8 +1,12 @@
 package com.zenkit.clock.alarm
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -140,6 +144,7 @@ private const val SNOOZE_COUNT_OPTIONS = "1,2,3,5"
 fun AlarmScreen(viewModel: AlarmViewModel) {
     val alarms by viewModel.alarms.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val customRingtoneName by viewModel.customRingtoneName.collectAsState()
     val now = rememberWallClockMillis(1_000L)
 
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -151,6 +156,16 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
     fun ensureNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlarmNotifier.canPostNotifications(context)) {
             runCatching { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
+    val importCustomRingtone: (Uri) -> Boolean = { uri ->
+        val resolver = context.contentResolver
+        val displayName = queryRingtoneDisplayName(resolver, uri).orEmpty()
+        val stream = runCatching { resolver.openInputStream(uri) }.getOrNull()
+        if (stream == null) {
+            false
+        } else {
+            runCatching { stream.use { viewModel.importCustomRingtone(displayName, it) } }.getOrDefault(false)
         }
     }
 
@@ -234,6 +249,9 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                     initial = template,
                     isNew = true,
                     settings = settings,
+                    customRingtoneName = customRingtoneName,
+                    onImportCustomRingtone = importCustomRingtone,
+                    onRemoveCustomRingtone = viewModel::removeCustomRingtone,
                     onBack = { creating = false },
                     onSave = { alarm ->
                         viewModel.saveAlarm(alarm)
@@ -253,6 +271,9 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                             initial = alarm,
                             isNew = false,
                             settings = settings,
+                            customRingtoneName = customRingtoneName,
+                            onImportCustomRingtone = importCustomRingtone,
+                            onRemoveCustomRingtone = viewModel::removeCustomRingtone,
                             onBack = { editingId = null },
                             onSave = { saved ->
                                 viewModel.saveAlarm(saved)
@@ -272,6 +293,9 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                 BackHandler { showSettings = false }
                 AlarmSettingsPage(
                     settings = settings,
+                    customRingtoneName = customRingtoneName,
+                    onImportCustomRingtone = importCustomRingtone,
+                    onRemoveCustomRingtone = viewModel::removeCustomRingtone,
                     onUpdate = { viewModel.updateSettings(it) },
                     onBack = { showSettings = false },
                 )
@@ -516,6 +540,9 @@ private fun AlarmEditPage(
     initial: Alarm,
     isNew: Boolean,
     settings: ClockSettings,
+    customRingtoneName: String?,
+    onImportCustomRingtone: (Uri) -> Boolean,
+    onRemoveCustomRingtone: () -> Unit,
     onBack: () -> Unit,
     onSave: (Alarm) -> Unit,
     onDelete: (() -> Unit)?,
@@ -546,6 +573,22 @@ private fun AlarmEditPage(
     var snoozeCount by rememberSaveable { mutableIntStateOf(initial.snoozeMaxCount) }
     var dialog by remember { mutableStateOf<AlarmDialog?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val ringtonePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            if (onImportCustomRingtone(uri)) {
+                ringtone = AlarmRingtone.CUSTOM
+                Toast.makeText(context, R.string.alarm_ringtone_import_success, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, R.string.alarm_ringtone_import_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val launchRingtoneImport = {
+        runCatching { ringtonePicker.launch(arrayOf("audio/*")) }
+            .onFailure { Toast.makeText(context, R.string.alarm_ringtone_import_failed, Toast.LENGTH_SHORT).show() }
+    }
 
     val customDays = remember(customMask) { customMask.toDays() }
     val effectiveDays: Set<DayOfWeek> = when (mode) {
@@ -835,7 +878,7 @@ private fun AlarmEditPage(
                 Column {
                     SettingsRow(
                         title = stringResource(R.string.alarm_setting_ringtone),
-                        value = ringtoneLabel(ringtone, settings.defaultRingtone),
+                        value = ringtoneLabel(ringtone, settings.defaultRingtone, customRingtoneName),
                         onClick = { dialog = AlarmDialog.RINGTONE },
                     )
                     RowDivider()
@@ -901,24 +944,50 @@ private fun AlarmEditPage(
     }
 
     when (dialog) {
-        AlarmDialog.RINGTONE -> ChoiceDialog(
-            title = stringResource(R.string.alarm_ringtone_dialog_title),
-            options = AlarmRingtone.entries.map { option ->
-                ChoiceOption(
-                    label = if (option == AlarmRingtone.DEFAULT) {
-                        stringResource(R.string.alarm_ringtone_default, ringtoneName(settings.defaultRingtone))
-                    } else {
-                        ringtoneName(option)
-                    },
-                    selected = option == ringtone,
-                )
-            },
-            onSelect = { index ->
-                ringtone = AlarmRingtone.entries[index]
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
+        AlarmDialog.RINGTONE -> {
+            val options = buildList {
+                add(AlarmRingtone.DEFAULT)
+                add(AlarmRingtone.MORNING)
+                add(AlarmRingtone.BREEZE)
+                add(AlarmRingtone.BELL)
+                if (customRingtoneName != null) add(AlarmRingtone.CUSTOM)
+            }
+            ChoiceDialog(
+                title = stringResource(R.string.alarm_ringtone_dialog_title),
+                options = options.map { option ->
+                    ChoiceOption(
+                        label = if (option == AlarmRingtone.DEFAULT) {
+                            stringResource(
+                                R.string.alarm_ringtone_default,
+                                ringtoneName(settings.defaultRingtone, customRingtoneName),
+                            )
+                        } else {
+                            ringtoneName(option, customRingtoneName)
+                        },
+                        selected = option == ringtone,
+                    )
+                },
+                onSelect = { index ->
+                    ringtone = options[index]
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+                footer = {
+                    RingtoneDialogFooter(
+                        hasCustom = customRingtoneName != null,
+                        onImport = {
+                            dialog = null
+                            launchRingtoneImport()
+                        },
+                        onRemoveCustom = {
+                            onRemoveCustomRingtone()
+                            if (ringtone == AlarmRingtone.CUSTOM) ringtone = AlarmRingtone.DEFAULT
+                            dialog = null
+                        },
+                    )
+                },
+            )
+        }
 
         AlarmDialog.VIBRATE -> ChoiceDialog(
             title = stringResource(R.string.alarm_vibrate_dialog_title),
@@ -1057,22 +1126,68 @@ private fun RepeatChip(
 }
 
 @Composable
-private fun ringtoneName(ringtone: AlarmRingtone): String = stringResource(
-    when (ringtone) {
-        AlarmRingtone.MORNING -> R.string.alarm_ringtone_morning
-        AlarmRingtone.BREEZE -> R.string.alarm_ringtone_breeze
-        AlarmRingtone.BELL -> R.string.alarm_ringtone_bell
-        AlarmRingtone.DEFAULT -> R.string.alarm_ringtone_morning
-    },
-)
+private fun ringtoneName(ringtone: AlarmRingtone, customRingtoneName: String? = null): String = when (ringtone) {
+    AlarmRingtone.MORNING -> stringResource(R.string.alarm_ringtone_morning)
+    AlarmRingtone.BREEZE -> stringResource(R.string.alarm_ringtone_breeze)
+    AlarmRingtone.BELL -> stringResource(R.string.alarm_ringtone_bell)
+    AlarmRingtone.CUSTOM -> if (customRingtoneName != null) {
+        stringResource(R.string.alarm_ringtone_custom_named, customRingtoneName)
+    } else {
+        stringResource(R.string.alarm_ringtone_custom)
+    }
+    AlarmRingtone.DEFAULT -> stringResource(R.string.alarm_ringtone_morning)
+}
 
 @Composable
-private fun ringtoneLabel(ringtone: AlarmRingtone, defaultRingtone: AlarmRingtone): String =
+private fun ringtoneLabel(
+    ringtone: AlarmRingtone,
+    defaultRingtone: AlarmRingtone,
+    customRingtoneName: String? = null,
+): String =
     if (ringtone == AlarmRingtone.DEFAULT) {
-        stringResource(R.string.alarm_ringtone_default, ringtoneName(defaultRingtone))
+        stringResource(R.string.alarm_ringtone_default, ringtoneName(defaultRingtone, customRingtoneName))
     } else {
-        ringtoneName(ringtone)
+        ringtoneName(ringtone, customRingtoneName)
     }
+
+@Composable
+private fun RingtoneDialogFooter(
+    hasCustom: Boolean,
+    onImport: () -> Unit,
+    onRemoveCustom: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = Modifier.fillMaxWidth()) {
+        RowDivider()
+        Text(
+            text = stringResource(R.string.alarm_ringtone_import_hint),
+            modifier = Modifier.padding(top = 8.dp, start = 4.dp, bottom = 2.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = mutedContentColor(),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onImport) {
+                Text(text = stringResource(R.string.alarm_ringtone_import))
+            }
+            if (hasCustom) {
+                TextButton(onClick = onRemoveCustom) {
+                    Text(text = stringResource(R.string.alarm_ringtone_remove_custom), color = colors.error)
+                }
+            }
+        }
+    }
+}
+
+private fun queryRingtoneDisplayName(resolver: ContentResolver, uri: Uri): String? =
+    runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
 
 @Composable
 private fun vibrateLabel(mode: VibrateMode): String = stringResource(
@@ -1102,10 +1217,28 @@ private fun Int.toDays(): Set<DayOfWeek> =
 @Composable
 private fun AlarmSettingsPage(
     settings: ClockSettings,
+    customRingtoneName: String?,
+    onImportCustomRingtone: (Uri) -> Boolean,
+    onRemoveCustomRingtone: () -> Unit,
     onUpdate: (ClockSettings) -> Unit,
     onBack: () -> Unit,
 ) {
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
+    val context = LocalContext.current
+    val ringtonePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            if (onImportCustomRingtone(uri)) {
+                onUpdate(settings.copy(defaultRingtone = AlarmRingtone.CUSTOM))
+                Toast.makeText(context, R.string.alarm_ringtone_import_success, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, R.string.alarm_ringtone_import_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val launchRingtoneImport = {
+        runCatching { ringtonePicker.launch(arrayOf("audio/*")) }
+            .onFailure { Toast.makeText(context, R.string.alarm_ringtone_import_failed, Toast.LENGTH_SHORT).show() }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         PageHeader(
@@ -1139,7 +1272,7 @@ private fun AlarmSettingsPage(
                         RowDivider()
                         SettingsRow(
                             title = stringResource(R.string.settings_default_ringtone),
-                            value = ringtoneName(settings.defaultRingtone),
+                            value = ringtoneName(settings.defaultRingtone, customRingtoneName),
                             onClick = { dialog = SettingsDialog.DEFAULT_RINGTONE },
                         )
                         RowDivider()
@@ -1227,17 +1360,38 @@ private fun AlarmSettingsPage(
         )
 
         SettingsDialog.DEFAULT_RINGTONE -> {
-            val options = listOf(AlarmRingtone.MORNING, AlarmRingtone.BREEZE, AlarmRingtone.BELL)
+            val options = buildList {
+                add(AlarmRingtone.MORNING)
+                add(AlarmRingtone.BREEZE)
+                add(AlarmRingtone.BELL)
+                if (customRingtoneName != null) add(AlarmRingtone.CUSTOM)
+            }
             ChoiceDialog(
                 title = stringResource(R.string.settings_default_ringtone),
                 options = options.map { ringtone ->
-                    ChoiceOption(label = ringtoneName(ringtone), selected = ringtone == settings.defaultRingtone)
+                    ChoiceOption(
+                        label = ringtoneName(ringtone, customRingtoneName),
+                        selected = ringtone == settings.defaultRingtone,
+                    )
                 },
                 onSelect = { index ->
                     onUpdate(settings.copy(defaultRingtone = options[index]))
                     dialog = null
                 },
                 onDismiss = { dialog = null },
+                footer = {
+                    RingtoneDialogFooter(
+                        hasCustom = customRingtoneName != null,
+                        onImport = {
+                            dialog = null
+                            launchRingtoneImport()
+                        },
+                        onRemoveCustom = {
+                            onRemoveCustomRingtone()
+                            dialog = null
+                        },
+                    )
+                },
             )
         }
 

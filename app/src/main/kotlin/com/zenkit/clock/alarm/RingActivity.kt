@@ -84,6 +84,7 @@ import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.mutedContentColor
 import com.zenkit.clock.ui.theme.ClockDesign
 import com.zenkit.clock.ui.theme.ClockTheme
+import java.io.File
 import java.time.LocalDate
 
 /** Starts the full-screen ring experience: posts the full-screen-intent notification and opens [RingActivity]. */
@@ -112,6 +113,7 @@ class RingActivity : ComponentActivity() {
     private var vibrator: Vibrator? = null
     private var accelerometerListener: SensorEventListener? = null
     private var settings: ClockSettings = ClockSettings()
+    private var customRingtoneFile: File? = null
     private var targetVolume: Float = 1f
     private var fadeStartedAt: Long = 0L
 
@@ -144,7 +146,9 @@ class RingActivity : ComponentActivity() {
             finish()
             return
         }
-        settings = (application as? ClockApplication)?.container?.repository?.loadSettings() ?: ClockSettings()
+        val container = (application as? ClockApplication)?.container
+        settings = container?.repository?.loadSettings() ?: ClockSettings()
+        customRingtoneFile = container?.customRingtoneStore?.takeIf { it.exists() }?.file
         currentAlert = alert
         setContent {
             ClockTheme {
@@ -210,14 +214,8 @@ class RingActivity : ComponentActivity() {
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        val resId = when (alert.ringtone) {
-            AlarmRingtone.MORNING -> R.raw.ring_morning
-            AlarmRingtone.BREEZE -> R.raw.ring_breeze
-            AlarmRingtone.BELL -> R.raw.ring_bell
-            AlarmRingtone.DEFAULT -> R.raw.ring_morning
-        }
         targetVolume = alarmStreamFraction()
-        val player = runCatching { MediaPlayer.create(this, resId, attributes, 0) }.getOrNull()
+        val player = createPlayer(alert.ringtone, attributes)
         mediaPlayer = player
         if (player != null) {
             runCatching {
@@ -234,6 +232,33 @@ class RingActivity : ComponentActivity() {
         startGestureDetection()
         handler.removeCallbacks(autoStopRunnable)
         handler.postDelayed(autoStopRunnable, settings.ringDurationMinutes.coerceAtLeast(1) * 60_000L)
+    }
+
+    /**
+     * Builds the looping ringtone player. Custom ringtones play from app-private storage, falling back
+     * to the built-in morning tone when the file is missing or cannot be decoded.
+     */
+    private fun createPlayer(ringtone: AlarmRingtone, attributes: AudioAttributes): MediaPlayer? {
+        if (ringtone == AlarmRingtone.CUSTOM) {
+            val file = customRingtoneFile
+            if (file != null) {
+                val fromFile = runCatching {
+                    MediaPlayer().apply {
+                        setAudioAttributes(attributes)
+                        setDataSource(file.absolutePath)
+                        prepare()
+                    }
+                }.getOrNull()
+                if (fromFile != null) return fromFile
+            }
+            return runCatching { MediaPlayer.create(this, R.raw.ring_morning, attributes, 0) }.getOrNull()
+        }
+        val resId = when (ringtone) {
+            AlarmRingtone.BREEZE -> R.raw.ring_breeze
+            AlarmRingtone.BELL -> R.raw.ring_bell
+            AlarmRingtone.MORNING, AlarmRingtone.DEFAULT, AlarmRingtone.CUSTOM -> R.raw.ring_morning
+        }
+        return runCatching { MediaPlayer.create(this, resId, attributes, 0) }.getOrNull()
     }
 
     private fun stopRinging() {

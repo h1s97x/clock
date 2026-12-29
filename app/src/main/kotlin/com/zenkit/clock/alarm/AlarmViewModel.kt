@@ -3,6 +3,7 @@ package com.zenkit.clock.alarm
 import androidx.lifecycle.ViewModel
 import com.zenkit.clock.data.ClockRepository
 import com.zenkit.clock.domain.time.Alarm
+import com.zenkit.clock.domain.time.AlarmRingtone
 import com.zenkit.clock.domain.time.Alarms
 import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.ClockSettings
@@ -11,6 +12,7 @@ import com.zenkit.clock.domain.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.InputStream
 import java.time.ZoneId
 
 class AlarmViewModel(
@@ -19,6 +21,7 @@ class AlarmViewModel(
     private val scheduler: AlarmScheduler,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val calendar: HolidayCalendar = ChinaHolidays.calendar,
+    private val customRingtoneStore: CustomRingtoneStore? = null,
 ) : ViewModel() {
     private val _alarms = MutableStateFlow(repository.loadAlarms())
     val alarms: StateFlow<List<Alarm>> = _alarms.asStateFlow()
@@ -26,7 +29,39 @@ class AlarmViewModel(
     private val _settings = MutableStateFlow(repository.loadSettings())
     val settings: StateFlow<ClockSettings> = _settings.asStateFlow()
 
+    private val _customRingtoneName = MutableStateFlow(currentCustomRingtoneName())
+
+    /** Display name of the imported custom ringtone, or null when no custom ringtone is available. */
+    val customRingtoneName: StateFlow<String?> = _customRingtoneName.asStateFlow()
+
     private var nextId: Long = (_alarms.value.maxOfOrNull { it.id } ?: 0L) + 1L
+
+    init {
+        normalizeMissingCustomRingtone()
+    }
+
+    private fun currentCustomRingtoneName(): String? {
+        val store = customRingtoneStore ?: return null
+        if (!store.exists()) return null
+        return repository.loadCustomRingtoneName() ?: CustomRingtoneStore.DEFAULT_DISPLAY_NAME
+    }
+
+    /** Drops references to the custom ringtone when its file is gone (e.g. cleared app data). */
+    private fun normalizeMissingCustomRingtone() {
+        if (_customRingtoneName.value != null) return
+        if (_settings.value.defaultRingtone == AlarmRingtone.CUSTOM) {
+            val next = _settings.value.copy(defaultRingtone = AlarmRingtone.MORNING)
+            _settings.value = next
+            repository.saveSettings(next)
+        }
+        if (_alarms.value.any { it.ringtone == AlarmRingtone.CUSTOM }) {
+            update(
+                _alarms.value.map {
+                    if (it.ringtone == AlarmRingtone.CUSTOM) it.copy(ringtone = AlarmRingtone.DEFAULT) else it
+                },
+            )
+        }
+    }
 
     /** Inserts a new alarm when id == 0, otherwise updates the existing one, then (re)schedules it. */
     fun saveAlarm(alarm: Alarm): Alarm {
@@ -70,9 +105,39 @@ class AlarmViewModel(
     fun newAlarmTemplate(): Alarm = Alarm(
         hour = 7,
         minute = 0,
-        ringtone = com.zenkit.clock.domain.time.AlarmRingtone.DEFAULT,
+        ringtone = AlarmRingtone.DEFAULT,
         enabled = true,
     )
+
+    /**
+     * Copies the picked audio stream into app-private storage and records [displayName] for pickers.
+     * Returns false when the copy fails or the custom ringtone store is not available.
+     */
+    fun importCustomRingtone(displayName: String, input: InputStream): Boolean {
+        val store = customRingtoneStore ?: return false
+        if (!store.save(input)) return false
+        val name = CustomRingtoneStore.displayNameFrom(displayName)
+        repository.saveCustomRingtoneName(name)
+        _customRingtoneName.value = name
+        return true
+    }
+
+    /** Removes the imported audio file and points any references back to built-in ringtones. */
+    fun removeCustomRingtone() {
+        customRingtoneStore?.clear()
+        repository.saveCustomRingtoneName(null)
+        _customRingtoneName.value = null
+        if (_settings.value.defaultRingtone == AlarmRingtone.CUSTOM) {
+            updateSettings(_settings.value.copy(defaultRingtone = AlarmRingtone.MORNING))
+        }
+        if (_alarms.value.any { it.ringtone == AlarmRingtone.CUSTOM }) {
+            update(
+                _alarms.value.map {
+                    if (it.ringtone == AlarmRingtone.CUSTOM) it.copy(ringtone = AlarmRingtone.DEFAULT) else it
+                },
+            )
+        }
+    }
 
     fun nextTriggerOf(alarm: Alarm, nowMillis: Long = timeSource.nowMillis()): Long? =
         Alarms.nextTriggerMillis(alarm, nowMillis, zoneId, calendar)

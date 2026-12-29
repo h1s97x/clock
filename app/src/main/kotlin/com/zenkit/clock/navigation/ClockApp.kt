@@ -105,7 +105,7 @@ fun ClockApp(
     val alarmViewModel: AlarmViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
-                AlarmViewModel(container.repository, container.timeSource, container.alarmScheduler)
+                AlarmViewModel(container.repository, container.timeSource, container.alarmScheduler, customRingtoneStore = container.customRingtoneStore)
             }
         },
     )

@@ -533,6 +533,7 @@ fun ChoiceDialog(
     options: List<ChoiceOption>,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = ClockDesign.palette
@@ -607,6 +608,10 @@ fun ChoiceDialog(
                             )
                         }
                     }
+                }
+                if (footer != null) {
+                    Spacer(Modifier.height(6.dp))
+                    footer()
                 }
             }
         },

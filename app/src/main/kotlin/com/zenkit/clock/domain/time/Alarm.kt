@@ -10,6 +10,8 @@ enum class AlarmRingtone(val key: String) {
     MORNING("morning"),
     BREEZE("breeze"),
     BELL("bell"),
+    /** User-imported audio file stored in app-private storage; falls back to a built-in tone when missing. */
+    CUSTOM("custom"),
     ;
 
     companion object {

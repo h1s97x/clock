@@ -105,7 +105,17 @@ fun ClockApp(
     val alarmViewModel: AlarmViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
-                AlarmViewModel(container.repository, container.timeSource, container.alarmScheduler, customRingtoneStore = container.customRingtoneStore)
+                AlarmViewModel(
+                    container.repository,
+                    container.timeSource,
+                    container.alarmScheduler,
+                    customRingtoneStore = container.customRingtoneStore,
+                    uriAvailable = { uri ->
+                        runCatching {
+                            context.contentResolver.openFileDescriptor(android.net.Uri.parse(uri), "r")?.use { true } == true
+                        }.getOrDefault(false)
+                    },
+                )
             }
         },
     )

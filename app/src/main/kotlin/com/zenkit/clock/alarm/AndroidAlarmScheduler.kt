@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import com.zenkit.clock.MainActivity
 import com.zenkit.clock.domain.time.Alarm
 import com.zenkit.clock.domain.time.RingAlert
 
@@ -14,7 +15,7 @@ class AndroidAlarmScheduler(context: Context) : AlarmScheduler {
     private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     override fun schedule(alarm: Alarm, triggerAtMillis: Long) {
-        setAlarm(triggerAtMillis, ringPendingIntent(alarm.id))
+        setRingAlarm(triggerAtMillis, ringPendingIntent(alarm.id), showPendingIntent(alarm.id))
     }
 
     override fun cancel(alarm: Alarm) {
@@ -32,11 +33,29 @@ class AndroidAlarmScheduler(context: Context) : AlarmScheduler {
     }
 
     override fun scheduleSnooze(alert: RingAlert, triggerAtMillis: Long) {
-        setAlarm(triggerAtMillis, snoozePendingIntent(alert))
+        setRingAlarm(triggerAtMillis, snoozePendingIntent(alert), showPendingIntent(alert.alarmId))
     }
 
     override fun cancelSnooze(alarmId: Long) {
         alarmManager.cancel(snoozePendingIntent(alarmId))
+    }
+
+    /**
+     * Alarm rings use [AlarmManager.setAlarmClock] so the system treats them as user-visible alarms
+     * (exempt from Doze, shown in the status bar, allowed to start the foreground ring service).
+     * Without the exact-alarm permission it degrades to [AlarmManager.setAndAllowWhileIdle].
+     */
+    private fun setRingAlarm(triggerAtMillis: Long, operation: PendingIntent, showIntent: PendingIntent) {
+        val canScheduleExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+        if (canScheduleExact) {
+            try {
+                alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent), operation)
+                return
+            } catch (_: SecurityException) {
+                // Permission revoked between the check and the call; fall through to allow-while-idle.
+            }
+        }
+        setAlarm(triggerAtMillis, operation)
     }
 
     private fun setAlarm(triggerAtMillis: Long, operation: PendingIntent) {
@@ -50,6 +69,19 @@ class AndroidAlarmScheduler(context: Context) : AlarmScheduler {
         } catch (_: SecurityException) {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
         }
+    }
+
+    private fun showPendingIntent(alarmId: Long): PendingIntent {
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_ALARM)
+        }
+        return PendingIntent.getActivity(
+            appContext,
+            SHOW_REQUEST_OFFSET + alarmId.toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun ringPendingIntent(alarmId: Long): PendingIntent {
@@ -101,5 +133,9 @@ class AndroidAlarmScheduler(context: Context) : AlarmScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    private companion object {
+        const val SHOW_REQUEST_OFFSET = 0x5100
     }
 }

@@ -62,13 +62,16 @@ object AlarmNotifier {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** Full-screen-intent notification that brings [RingActivity] up (also from the lock screen). */
-    fun notifyRing(context: Context, alert: RingAlert) {
+    /** Android 14+ can revoke full-screen intents; older releases grant it via the manifest permission. */
+    fun canUseFullScreenIntent(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == true
+
+    /** Builds the high-priority ring notification; only attaches a full-screen intent when permitted. */
+    fun buildRingNotification(context: Context, alert: RingAlert): Notification {
         ensureChannels(context)
-        if (!canPostNotifications(context)) return
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val ringIntent = RingActivity.intent(context, alert)
-        val fullScreenIntent = PendingIntent.getActivity(
+        val ringPendingIntent = PendingIntent.getActivity(
             context,
             RING_REQUEST_CODE,
             ringIntent,
@@ -79,7 +82,7 @@ object AlarmNotifier {
         } else {
             context.getString(R.string.alarm_notification_text, alert.label)
         }
-        val notification = NotificationCompat.Builder(context, CHANNEL_RING)
+        val builder = NotificationCompat.Builder(context, CHANNEL_RING)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(context.getString(R.string.alarm_notification_title, TimeFormat.formatTime(alert.hour, alert.minute)))
             .setContentText(contentText)
@@ -88,10 +91,36 @@ object AlarmNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setContentIntent(fullScreenIntent)
-            .setFullScreenIntent(fullScreenIntent, true)
-            .build()
-        manager.notify(RING_NOTIFICATION_ID, notification)
+            .setContentIntent(ringPendingIntent)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        if (canUseFullScreenIntent(context)) {
+            builder.setFullScreenIntent(ringPendingIntent, true)
+        }
+        if (alert.canSnooze()) {
+            val snoozeIntent = PendingIntent.getService(
+                context,
+                RING_SNOOZE_REQUEST_CODE,
+                Intent(context, AlarmRingService::class.java).setAction(AlarmRingService.ACTION_SNOOZE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, context.getString(R.string.alarm_ring_snooze_action), snoozeIntent)
+        }
+        val dismissIntent = PendingIntent.getService(
+            context,
+            RING_DISMISS_REQUEST_CODE,
+            Intent(context, AlarmRingService::class.java).setAction(AlarmRingService.ACTION_DISMISS),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        builder.addAction(0, context.getString(R.string.alarm_ring_dismiss), dismissIntent)
+        return builder.build()
+    }
+
+    /** Fallback ring notification used when the foreground service could not be started. */
+    fun notifyRing(context: Context, alert: RingAlert) {
+        ensureChannels(context)
+        if (!canPostNotifications(context)) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.notify(RING_NOTIFICATION_ID, buildRingNotification(context, alert))
     }
 
     fun cancelRing(context: Context) {
@@ -135,6 +164,8 @@ object AlarmNotifier {
     }
 
     private const val RING_REQUEST_CODE = 0x0A1A
+    private const val RING_SNOOZE_REQUEST_CODE = 0x0A1C
+    private const val RING_DISMISS_REQUEST_CODE = 0x0A1D
     const val RING_NOTIFICATION_ID = 0x0A1B
 
     private fun upcomingNotificationId(alarmId: Long): Int =

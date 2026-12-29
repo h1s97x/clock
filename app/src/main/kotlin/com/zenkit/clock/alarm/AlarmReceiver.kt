@@ -6,7 +6,6 @@ import android.content.Intent
 import com.zenkit.clock.ClockApplication
 import com.zenkit.clock.domain.time.Alarms
 import com.zenkit.clock.domain.time.ChinaHolidays
-import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.RingAlert
 
 class AlarmReceiver : BroadcastReceiver() {
@@ -30,17 +29,14 @@ class AlarmReceiver : BroadcastReceiver() {
 
         val updated = Alarms.afterFired(alarm)
         repository.saveAlarms(repository.loadAlarms().map { if (it.id == alarmId) updated else it })
-        if (updated.enabled) {
-            val now = System.currentTimeMillis()
-            val next = Alarms.nextTriggerMillis(updated, now, calendar = ChinaHolidays.calendar)
-            if (next != null) {
-                container.alarmScheduler.schedule(updated, next)
-                val upcomingAt = next - ClockSettings.UPCOMING_NOTIFY_LEAD_MILLIS
-                if (settings.upcomingNotifyEnabled && upcomingAt > now) {
-                    container.alarmScheduler.scheduleUpcoming(updated, upcomingAt)
-                }
-            }
-        }
+        // One-shot alarms cancel themselves; repeating alarms roll forward to the next occurrence.
+        AlarmPlanner.apply(
+            scheduler = container.alarmScheduler,
+            alarm = updated,
+            settings = settings,
+            nowMillis = System.currentTimeMillis(),
+            calendar = ChinaHolidays.calendar,
+        )
         RingLauncher.start(context, RingAlert.fromAlarm(alarm, settings))
     }
 

@@ -24,6 +24,8 @@ class AlarmViewModel(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val calendarProvider: () -> HolidayCalendar = { ChinaHolidays.calendar },
     private val customRingtoneStore: CustomRingtoneStore? = null,
+    /** Validates a persisted content URI; defaults to always readable for tests / JVM. */
+    private val uriAvailable: (String) -> Boolean = { true },
 ) : ViewModel() {
     private val _alarms = MutableStateFlow(repository.loadAlarms())
     val alarms: StateFlow<List<Alarm>> = _alarms.asStateFlow()
@@ -31,10 +33,25 @@ class AlarmViewModel(
     private val _settings = MutableStateFlow(repository.loadSettings())
     val settings: StateFlow<ClockSettings> = _settings.asStateFlow()
 
+    private val _customRingtoneUri = MutableStateFlow(currentCustomRingtoneUri())
+
+    /** Persisted SAF URI of the picked custom ringtone, or null when using legacy private storage / none. */
+    val customRingtoneUri: StateFlow<String?> = _customRingtoneUri.asStateFlow()
+
     private val _customRingtoneName = MutableStateFlow(currentCustomRingtoneName())
 
     /** Display name of the imported custom ringtone, or null when no custom ringtone is available. */
     val customRingtoneName: StateFlow<String?> = _customRingtoneName.asStateFlow()
+
+    private val _systemRingtoneUri = MutableStateFlow(currentSystemRingtoneUri())
+
+    /** URI of the selected system ringtone, or null when none is selected / still available. */
+    val systemRingtoneUri: StateFlow<String?> = _systemRingtoneUri.asStateFlow()
+
+    private val _systemRingtoneName = MutableStateFlow(currentSystemRingtoneName())
+
+    /** Display name of the selected system ringtone, or null when none is available. */
+    val systemRingtoneName: StateFlow<String?> = _systemRingtoneName.asStateFlow()
 
     private val _holidayData = MutableStateFlow(HolidayDataInfo.from(ChinaHolidays.builtin, null))
     val holidayData: StateFlow<HolidayDataInfo> = _holidayData.asStateFlow()
@@ -44,6 +61,7 @@ class AlarmViewModel(
     init {
         syncHolidayDataFromRepository()
         normalizeMissingCustomRingtone()
+        normalizeMissingSystemRingtone()
     }
 
     /** Restores the imported holiday override (if any) so alarm triggers match the persisted data. */
@@ -58,15 +76,51 @@ class AlarmViewModel(
         _holidayData.value = HolidayDataInfo.from(calendarProvider(), customName)
     }
 
+    private fun currentCustomRingtoneUri(): String? {
+        val uri = repository.loadCustomRingtoneUri() ?: return null
+        return uri.takeIf { uriAvailable(it) }
+    }
+
     private fun currentCustomRingtoneName(): String? {
+        if (currentCustomRingtoneUri() != null) {
+            return repository.loadCustomRingtoneName() ?: CustomRingtoneStore.DEFAULT_DISPLAY_NAME
+        }
         val store = customRingtoneStore ?: return null
         if (!store.exists()) return null
         return repository.loadCustomRingtoneName() ?: CustomRingtoneStore.DEFAULT_DISPLAY_NAME
     }
 
-    /** Drops references to the custom ringtone when its file is gone (e.g. cleared app data). */
+    private fun currentSystemRingtoneUri(): String? {
+        val uri = repository.loadSystemRingtoneUri() ?: return null
+        return uri.takeIf { uriAvailable(it) }
+    }
+
+    private fun currentSystemRingtoneName(): String? {
+        if (currentSystemRingtoneUri() == null) return null
+        return repository.loadSystemRingtoneName() ?: DEFAULT_SYSTEM_RINGTONE_NAME
+    }
+
+    /** Drops references to the custom ringtone when its file / persisted URI is gone. */
     private fun normalizeMissingCustomRingtone() {
         if (_customRingtoneName.value != null) return
+        if (repository.loadCustomRingtoneUri() != null) {
+            repository.saveCustomRingtoneUri(null)
+            _customRingtoneUri.value = null
+        }
+        resetCustomRingtoneReferences()
+    }
+
+    /** Drops references to a system ringtone whose URI is no longer readable (e.g. sound removed). */
+    private fun normalizeMissingSystemRingtone() {
+        if (_systemRingtoneName.value != null) return
+        if (repository.loadSystemRingtoneUri() != null) {
+            repository.saveSystemRingtone(null, null)
+            _systemRingtoneUri.value = null
+        }
+        resetSystemRingtoneReferences()
+    }
+
+    private fun resetCustomRingtoneReferences() {
         if (_settings.value.defaultRingtone == AlarmRingtone.CUSTOM) {
             val next = _settings.value.copy(defaultRingtone = AlarmRingtone.MORNING)
             _settings.value = next
@@ -76,6 +130,21 @@ class AlarmViewModel(
             update(
                 _alarms.value.map {
                     if (it.ringtone == AlarmRingtone.CUSTOM) it.copy(ringtone = AlarmRingtone.DEFAULT) else it
+                },
+            )
+        }
+    }
+
+    private fun resetSystemRingtoneReferences() {
+        if (_settings.value.defaultRingtone == AlarmRingtone.SYSTEM) {
+            val next = _settings.value.copy(defaultRingtone = AlarmRingtone.MORNING)
+            _settings.value = next
+            repository.saveSettings(next)
+        }
+        if (_alarms.value.any { it.ringtone == AlarmRingtone.SYSTEM }) {
+            update(
+                _alarms.value.map {
+                    if (it.ringtone == AlarmRingtone.SYSTEM) it.copy(ringtone = AlarmRingtone.DEFAULT) else it
                 },
             )
         }
@@ -135,26 +204,56 @@ class AlarmViewModel(
         val store = customRingtoneStore ?: return false
         if (!store.save(input)) return false
         val name = CustomRingtoneStore.displayNameFrom(displayName)
+        repository.saveCustomRingtoneUri(null)
         repository.saveCustomRingtoneName(name)
+        _customRingtoneUri.value = null
         _customRingtoneName.value = name
         return true
     }
 
-    /** Removes the imported audio file and points any references back to built-in ringtones. */
+    /**
+     * Stores a persisted document URI (after [android.content.ContentResolver.takePersistableUriPermission])
+     * as the active custom ringtone, superseding any legacy app-private copy.
+     */
+    fun setCustomRingtoneUri(uri: String, displayName: String): Boolean {
+        val trimmed = uri.trim()
+        if (trimmed.isEmpty() || !uriAvailable(trimmed)) return false
+        val name = CustomRingtoneStore.displayNameFrom(displayName)
+        repository.saveCustomRingtoneUri(trimmed)
+        repository.saveCustomRingtoneName(name)
+        customRingtoneStore?.clear()
+        _customRingtoneUri.value = trimmed
+        _customRingtoneName.value = name
+        return true
+    }
+
+    /** Removes the imported audio file / URI and points any references back to built-in ringtones. */
     fun removeCustomRingtone() {
         customRingtoneStore?.clear()
         repository.saveCustomRingtoneName(null)
+        repository.saveCustomRingtoneUri(null)
         _customRingtoneName.value = null
-        if (_settings.value.defaultRingtone == AlarmRingtone.CUSTOM) {
-            updateSettings(_settings.value.copy(defaultRingtone = AlarmRingtone.MORNING))
-        }
-        if (_alarms.value.any { it.ringtone == AlarmRingtone.CUSTOM }) {
-            update(
-                _alarms.value.map {
-                    if (it.ringtone == AlarmRingtone.CUSTOM) it.copy(ringtone = AlarmRingtone.DEFAULT) else it
-                },
-            )
-        }
+        _customRingtoneUri.value = null
+        resetCustomRingtoneReferences()
+    }
+
+    /** Records a system ringtone chosen from [SystemRingtoneCatalog] and persists its URI + name. */
+    fun selectSystemRingtone(uri: String, displayName: String): Boolean {
+        val trimmed = uri.trim()
+        if (trimmed.isEmpty() || !uriAvailable(trimmed)) return false
+        val name = displayName.trim().take(40).ifEmpty { DEFAULT_SYSTEM_RINGTONE_NAME }
+        repository.saveSystemRingtone(trimmed, name)
+        _systemRingtoneUri.value = trimmed
+        _systemRingtoneName.value = name
+        return true
+    }
+
+    /** Clears the selected system ringtone and points references back to built-in ringtones. */
+    fun removeSystemRingtone() {
+        repository.saveSystemRingtone(null, null)
+        _systemRingtoneUri.value = null
+        _systemRingtoneName.value = null
+        resetSystemRingtoneReferences()
     }
 
     fun nextTriggerOf(alarm: Alarm, nowMillis: Long = timeSource.nowMillis()): Long? =
@@ -205,28 +304,22 @@ class AlarmViewModel(
         }.getOrNull()
 
     private fun applySchedule(alarm: Alarm) {
-        if (!alarm.enabled) {
-            scheduler.cancel(alarm)
-            scheduler.cancelUpcoming(alarm)
-            return
-        }
-        val now = timeSource.nowMillis()
-        val next = Alarms.nextTriggerMillis(alarm, now, zoneId, calendarProvider())
-        if (next == null) {
-            scheduler.cancel(alarm)
-            return
-        }
-        scheduler.schedule(alarm, next)
-        val upcomingAt = next - ClockSettings.UPCOMING_NOTIFY_LEAD_MILLIS
-        if (_settings.value.upcomingNotifyEnabled && upcomingAt > now) {
-            scheduler.scheduleUpcoming(alarm, upcomingAt)
-        } else {
-            scheduler.cancelUpcoming(alarm)
-        }
+        AlarmPlanner.apply(
+            scheduler = scheduler,
+            alarm = alarm,
+            settings = _settings.value,
+            nowMillis = timeSource.nowMillis(),
+            zoneId = zoneId,
+            calendar = calendarProvider(),
+        )
     }
 
     private fun update(alarms: List<Alarm>) {
         _alarms.value = alarms
         repository.saveAlarms(alarms)
+    }
+
+    private companion object {
+        const val DEFAULT_SYSTEM_RINGTONE_NAME = "系统铃声"
     }
 }

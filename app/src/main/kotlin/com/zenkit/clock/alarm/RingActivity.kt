@@ -7,23 +7,17 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.media.AudioAttributes
-import android.media.AudioManager
-import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -67,15 +61,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.clock.ClockApplication
 import com.zenkit.clock.R
-import com.zenkit.clock.domain.time.AlarmRingtone
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.FlipDetector
 import com.zenkit.clock.domain.time.RingAlert
-import com.zenkit.clock.domain.time.RingVolume
 import com.zenkit.clock.domain.time.ShakeDetector
 import com.zenkit.clock.domain.time.TimeFormat
-import com.zenkit.clock.domain.time.VibrateMode
 import com.zenkit.clock.ui.ClockMotion
 import com.zenkit.clock.ui.PrimaryActionButton
 import com.zenkit.clock.ui.SecondaryActionButton
@@ -84,12 +75,17 @@ import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.mutedContentColor
 import com.zenkit.clock.ui.theme.ClockDesign
 import com.zenkit.clock.ui.theme.ClockTheme
-import java.io.File
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** Starts the full-screen ring experience: posts the full-screen-intent notification and opens [RingActivity]. */
+/**
+ * Starts the alarm ring experience: hands playback, vibration and the high-priority full-screen
+ * notification to [AlarmRingService]. If the foreground start is blocked by the OS, degrades to a
+ * notification plus a direct activity launch attempt.
+ */
 object RingLauncher {
     fun start(context: Context, alert: RingAlert) {
+        if (AlarmRingService.start(context, alert)) return
         AlarmNotifier.notifyRing(context, alert)
         runCatching {
             val intent = RingActivity.intent(context, alert).addFlags(
@@ -103,35 +99,16 @@ object RingLauncher {
 }
 
 /**
- * Full-screen alarm ring page. Plays the ringtone (with optional fade-in), vibrates according to
- * [VibrateMode], stops automatically after the configured ring duration, and offers 稍后提醒 / 关闭.
- * Depending on [ClockSettings.dismissMode] it also listens for the volume key, a shake or a flip.
+ * Full-screen alarm ring page (UI, volume-key / shake / flip dismissal). Sound, vibration,
+ * fade-in, auto-stop, notification and snooze scheduling are owned by [AlarmRingService]; this
+ * activity only reflects the alive session and forwards dismiss / snooze actions to the service.
  */
 class RingActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
-    private var mediaPlayer: MediaPlayer? = null
-    private var vibrator: Vibrator? = null
     private var accelerometerListener: SensorEventListener? = null
     private var settings: ClockSettings = ClockSettings()
-    private var customRingtoneFile: File? = null
-    private var targetVolume: Float = 1f
-    private var fadeStartedAt: Long = 0L
 
     private var currentAlert by mutableStateOf<RingAlert?>(null)
-
-    private val fadeRunnable = object : Runnable {
-        override fun run() {
-            val player = mediaPlayer ?: return
-            val elapsed = SystemClock.elapsedRealtime() - fadeStartedAt
-            val volume = RingVolume.at(elapsed, settings.fadeInEnabled, targetVolume)
-            runCatching { player.setVolume(volume, volume) }
-            if (settings.fadeInEnabled && elapsed < RingVolume.FADE_DURATION_MILLIS) {
-                handler.postDelayed(this, VOLUME_TICK_MILLIS)
-            }
-        }
-    }
-
-    private val autoStopRunnable = Runnable { finishRing() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -148,7 +125,6 @@ class RingActivity : ComponentActivity() {
         }
         val container = (application as? ClockApplication)?.container
         settings = container?.repository?.loadSettings() ?: ClockSettings()
-        customRingtoneFile = container?.customRingtoneStore?.takeIf { it.exists() }?.file
         currentAlert = alert
         setContent {
             ClockTheme {
@@ -165,21 +141,44 @@ class RingActivity : ComponentActivity() {
                 }
             }
         }
-        startRinging(alert)
+        // Ensures the foreground service is ringing (e.g. when opened from the notification tap).
+        AlarmRingService.start(this, alert)
+        startGestureDetection()
+        observeRingSession()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         val alert = RingAlertExtras.read(intent) ?: return
-        stopRinging()
         currentAlert = alert
-        startRinging(alert)
+        AlarmRingService.start(this, alert)
+        startGestureDetection()
     }
 
     override fun onDestroy() {
-        stopRinging()
+        stopGestureDetection()
         super.onDestroy()
+    }
+
+    /** Finishes the page once the service stops ringing (dismissed elsewhere or auto-stopped by timeout). */
+    private fun observeRingSession() {
+        lifecycleScope.launch {
+            var sawActive = AlarmRingSession.activeAlert.value != null
+            AlarmRingSession.activeAlert.collect { active ->
+                when {
+                    active != null -> {
+                        sawActive = true
+                        currentAlert = active
+                    }
+
+                    sawActive -> {
+                        currentAlert = null
+                        if (!isFinishing) finish()
+                    }
+                }
+            }
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -191,7 +190,7 @@ class RingActivity : ComponentActivity() {
                     event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
                 )
         ) {
-            finishRing()
+            dismiss()
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -207,71 +206,6 @@ class RingActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
-    private fun startRinging(alert: RingAlert) {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        targetVolume = alarmStreamFraction()
-        val player = createPlayer(alert.ringtone, attributes)
-        mediaPlayer = player
-        if (player != null) {
-            runCatching {
-                player.isLooping = true
-                val initial = if (settings.fadeInEnabled) 0f else targetVolume
-                player.setVolume(initial, initial)
-                player.start()
-            }
-            fadeStartedAt = SystemClock.elapsedRealtime()
-            handler.removeCallbacks(fadeRunnable)
-            handler.post(fadeRunnable)
-        }
-        startVibration(alert.vibrate)
-        startGestureDetection()
-        handler.removeCallbacks(autoStopRunnable)
-        handler.postDelayed(autoStopRunnable, settings.ringDurationMinutes.coerceAtLeast(1) * 60_000L)
-    }
-
-    /**
-     * Builds the looping ringtone player. Custom ringtones play from app-private storage, falling back
-     * to the built-in morning tone when the file is missing or cannot be decoded.
-     */
-    private fun createPlayer(ringtone: AlarmRingtone, attributes: AudioAttributes): MediaPlayer? {
-        if (ringtone == AlarmRingtone.CUSTOM) {
-            val file = customRingtoneFile
-            if (file != null) {
-                val fromFile = runCatching {
-                    MediaPlayer().apply {
-                        setAudioAttributes(attributes)
-                        setDataSource(file.absolutePath)
-                        prepare()
-                    }
-                }.getOrNull()
-                if (fromFile != null) return fromFile
-            }
-            return runCatching { MediaPlayer.create(this, R.raw.ring_morning, attributes, 0) }.getOrNull()
-        }
-        val resId = when (ringtone) {
-            AlarmRingtone.BREEZE -> R.raw.ring_breeze
-            AlarmRingtone.BELL -> R.raw.ring_bell
-            AlarmRingtone.MORNING, AlarmRingtone.DEFAULT, AlarmRingtone.CUSTOM -> R.raw.ring_morning
-        }
-        return runCatching { MediaPlayer.create(this, resId, attributes, 0) }.getOrNull()
-    }
-
-    private fun stopRinging() {
-        handler.removeCallbacks(fadeRunnable)
-        handler.removeCallbacks(autoStopRunnable)
-        mediaPlayer?.let { player ->
-            runCatching { if (player.isPlaying) player.stop() }
-            runCatching { player.release() }
-        }
-        mediaPlayer = null
-        runCatching { vibrator?.cancel() }
-        vibrator = null
-        stopGestureDetection()
     }
 
     /** Registers the accelerometer only when the configured dismiss mode uses shake or flip. */
@@ -291,7 +225,7 @@ class RingActivity : ComponentActivity() {
                     flipDetector?.onSample(event.values[0], event.values[1], event.values[2], timestampMillis) == true
                 if (triggered) {
                     handler.post {
-                        if (currentAlert != null) finishRing()
+                        if (currentAlert != null) dismiss()
                     }
                 }
             }
@@ -310,61 +244,22 @@ class RingActivity : ComponentActivity() {
         runCatching { getSystemService(SensorManager::class.java)?.unregisterListener(listener) }
     }
 
-    private fun alarmStreamFraction(): Float {
-        val audio = getSystemService(AudioManager::class.java) ?: return 1f
-        val current = audio.getStreamVolume(AudioManager.STREAM_ALARM).toFloat()
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1).toFloat()
-        // Never start below 50% so the alarm is audible even if the alarm stream was left low.
-        return (current / max).coerceIn(0.5f, 1f)
-    }
-
-    private fun startVibration(mode: VibrateMode) {
-        val pattern = when (mode) {
-            VibrateMode.OFF -> return
-            VibrateMode.DEFAULT -> longArrayOf(0L, 600L, 400L)
-            VibrateMode.STRONG -> longArrayOf(0L, 1000L, 300L)
-        }
-        val target = systemVibrator() ?: return
-        vibrator = target
-        runCatching {
-            target.vibrate(VibrationEffect.createWaveform(pattern, 0))
-        }
-    }
-
-    private fun systemVibrator(): Vibrator? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            getSystemService(VibratorManager::class.java)?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        }
-
     private fun snooze() {
-        val alert = currentAlert
-        if (alert == null || !alert.canSnooze()) {
-            finishRing()
-            return
-        }
-        val now = System.currentTimeMillis()
-        val app = application as? ClockApplication
-        app?.container?.alarmScheduler?.scheduleSnooze(alert.afterSnooze(), alert.snoozeTriggerAtMillis(now))
+        AlarmRingService.snooze(this)
         finishRing()
     }
 
     private fun dismiss() {
+        AlarmRingService.dismiss(this)
         finishRing()
     }
 
     private fun finishRing() {
-        stopRinging()
-        AlarmNotifier.cancelRing(this)
         currentAlert = null
-        finish()
+        if (!isFinishing) finish()
     }
 
     companion object {
-        private const val VOLUME_TICK_MILLIS = 200L
-
         fun intent(context: Context, alert: RingAlert): Intent =
             RingAlertExtras.write(Intent(context, RingActivity::class.java), alert)
     }

@@ -79,6 +79,27 @@ class ClockRepository(
         store.putString(KEY_CUSTOM_RINGTONE_NAME, name?.trim().orEmpty())
     }
 
+    /** Persisted Storage Access Framework URI of the user-picked custom ringtone, if any. */
+    fun loadCustomRingtoneUri(): String? =
+        store.getString(KEY_CUSTOM_RINGTONE_URI)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun saveCustomRingtoneUri(uri: String?) {
+        store.putString(KEY_CUSTOM_RINGTONE_URI, uri?.trim().orEmpty())
+    }
+
+    /** Persisted URI of the ringtone picked from the system ringtone list. */
+    fun loadSystemRingtoneUri(): String? =
+        store.getString(KEY_SYSTEM_RINGTONE_URI)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Display name of the selected system ringtone. */
+    fun loadSystemRingtoneName(): String? =
+        store.getString(KEY_SYSTEM_RINGTONE_NAME)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun saveSystemRingtone(uri: String?, name: String?) {
+        store.putString(KEY_SYSTEM_RINGTONE_URI, uri?.trim().orEmpty())
+        store.putString(KEY_SYSTEM_RINGTONE_NAME, name?.trim().orEmpty())
+    }
+
     /** Raw text of the user-imported holiday data file, or null/blank when using the bundled data. */
     fun loadCustomHolidayText(): String? =
         store.getString(KEY_CUSTOM_HOLIDAY_TEXT)?.takeIf { it.isNotBlank() }
@@ -101,6 +122,9 @@ class ClockRepository(
         const val KEY_CUSTOM_HOLIDAY_TEXT = "custom_holiday_text"
         const val KEY_CUSTOM_HOLIDAY_NAME = "custom_holiday_name"
         const val KEY_CUSTOM_RINGTONE_NAME = "custom_ringtone_name"
+        const val KEY_CUSTOM_RINGTONE_URI = "custom_ringtone_uri"
+        const val KEY_SYSTEM_RINGTONE_URI = "system_ringtone_uri"
+        const val KEY_SYSTEM_RINGTONE_NAME = "system_ringtone_name"
         const val KEY_WORLD_ZONES = "world_zone_ids"
         const val KEY_WORLD_BASE_ZONE = "world_base_zone"
         const val KEY_STOPWATCH = "stopwatch_state"

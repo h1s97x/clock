@@ -1,11 +1,16 @@
 package com.zenkit.clock.alarm
 
 import android.Manifest
+import android.app.AlarmManager
 import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,6 +41,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -79,6 +86,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.zenkit.clock.BuildConfig
 import com.zenkit.clock.R
 import com.zenkit.clock.domain.time.Alarm
@@ -130,7 +139,7 @@ private enum class RepeatMode { ONCE, WORKDAYS, EVERYDAY, CUSTOM }
 
 private enum class AlarmDialog { RINGTONE, VIBRATE, SNOOZE_INTERVAL, SNOOZE_COUNT }
 
-private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, HOLIDAYS, ABOUT, PRIVACY }
+private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, HOLIDAYS, PERMISSIONS, ABOUT, PRIVACY }
 
 private sealed interface AlarmPage {
     data object List : AlarmPage
@@ -147,6 +156,9 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
     val alarms by viewModel.alarms.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val customRingtoneName by viewModel.customRingtoneName.collectAsState()
+    val customRingtoneUri by viewModel.customRingtoneUri.collectAsState()
+    val systemRingtoneName by viewModel.systemRingtoneName.collectAsState()
+    val systemRingtoneUri by viewModel.systemRingtoneUri.collectAsState()
     val holidayData by viewModel.holidayData.collectAsState()
     val now = rememberWallClockMillis(1_000L)
 
@@ -166,12 +178,35 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
     val importCustomRingtone: (Uri) -> Boolean = { uri ->
         val resolver = context.contentResolver
         val displayName = queryDocumentDisplayName(resolver, uri).orEmpty()
-        val stream = runCatching { resolver.openInputStream(uri) }.getOrNull()
-        if (stream == null) {
-            false
+        // Prefer a persisted document URI; fall back to copying the stream into app-private storage.
+        val persisted = runCatching {
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            resolver.openFileDescriptor(uri, "r")?.use { true } == true
+        }.getOrDefault(false)
+        if (persisted && viewModel.setCustomRingtoneUri(uri.toString(), displayName)) {
+            true
         } else {
-            runCatching { stream.use { viewModel.importCustomRingtone(displayName, it) } }.getOrDefault(false)
+            if (persisted) {
+                runCatching { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
+            val stream = runCatching { resolver.openInputStream(uri) }.getOrNull()
+            if (stream == null) {
+                false
+            } else {
+                runCatching { stream.use { viewModel.importCustomRingtone(displayName, it) } }.getOrDefault(false)
+            }
         }
+    }
+    val removeCustomRingtone: () -> Unit = {
+        customRingtoneUri?.let { uri ->
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(
+                    Uri.parse(uri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+        viewModel.removeCustomRingtone()
     }
 
     val importCustomHolidays: (Uri) -> Boolean = { uri ->
@@ -266,8 +301,12 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                     isNew = true,
                     settings = settings,
                     customRingtoneName = customRingtoneName,
+                    systemRingtoneName = systemRingtoneName,
+                    systemRingtoneUri = systemRingtoneUri,
                     onImportCustomRingtone = importCustomRingtone,
-                    onRemoveCustomRingtone = viewModel::removeCustomRingtone,
+                    onRemoveCustomRingtone = removeCustomRingtone,
+                    onSelectSystemRingtone = viewModel::selectSystemRingtone,
+                    onRemoveSystemRingtone = viewModel::removeSystemRingtone,
                     onBack = { creating = false },
                     onSave = { alarm ->
                         viewModel.saveAlarm(alarm)
@@ -288,8 +327,12 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                             isNew = false,
                             settings = settings,
                             customRingtoneName = customRingtoneName,
+                            systemRingtoneName = systemRingtoneName,
+                            systemRingtoneUri = systemRingtoneUri,
                             onImportCustomRingtone = importCustomRingtone,
-                            onRemoveCustomRingtone = viewModel::removeCustomRingtone,
+                            onRemoveCustomRingtone = removeCustomRingtone,
+                            onSelectSystemRingtone = viewModel::selectSystemRingtone,
+                            onRemoveSystemRingtone = viewModel::removeSystemRingtone,
                             onBack = { editingId = null },
                             onSave = { saved ->
                                 viewModel.saveAlarm(saved)
@@ -310,9 +353,13 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                 AlarmSettingsPage(
                     settings = settings,
                     customRingtoneName = customRingtoneName,
+                    systemRingtoneName = systemRingtoneName,
+                    systemRingtoneUri = systemRingtoneUri,
                     holidayData = holidayData,
                     onImportCustomRingtone = importCustomRingtone,
-                    onRemoveCustomRingtone = viewModel::removeCustomRingtone,
+                    onRemoveCustomRingtone = removeCustomRingtone,
+                    onSelectSystemRingtone = viewModel::selectSystemRingtone,
+                    onRemoveSystemRingtone = viewModel::removeSystemRingtone,
                     onImportCustomHolidays = importCustomHolidays,
                     onRemoveCustomHolidays = viewModel::removeCustomHolidays,
                     onUpdate = { viewModel.updateSettings(it) },
@@ -560,8 +607,12 @@ private fun AlarmEditPage(
     isNew: Boolean,
     settings: ClockSettings,
     customRingtoneName: String?,
+    systemRingtoneName: String?,
+    systemRingtoneUri: String?,
     onImportCustomRingtone: (Uri) -> Boolean,
     onRemoveCustomRingtone: () -> Unit,
+    onSelectSystemRingtone: (String, String) -> Boolean,
+    onRemoveSystemRingtone: () -> Unit,
     onBack: () -> Unit,
     onSave: (Alarm) -> Unit,
     onDelete: (() -> Unit)?,
@@ -591,6 +642,7 @@ private fun AlarmEditPage(
     var snoozeInterval by rememberSaveable { mutableIntStateOf(initial.snoozeIntervalMinutes) }
     var snoozeCount by rememberSaveable { mutableIntStateOf(initial.snoozeMaxCount) }
     var dialog by remember { mutableStateOf<AlarmDialog?>(null) }
+    var systemPicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -896,7 +948,7 @@ private fun AlarmEditPage(
                 Column {
                     SettingsRow(
                         title = stringResource(R.string.alarm_setting_ringtone),
-                        value = ringtoneLabel(ringtone, settings.defaultRingtone, customRingtoneName),
+                        value = ringtoneLabel(ringtone, settings.defaultRingtone, customRingtoneName, systemRingtoneName),
                         onClick = { dialog = AlarmDialog.RINGTONE },
                     )
                     RowDivider()
@@ -968,6 +1020,7 @@ private fun AlarmEditPage(
                 add(AlarmRingtone.MORNING)
                 add(AlarmRingtone.BREEZE)
                 add(AlarmRingtone.BELL)
+                if (systemRingtoneName != null) add(AlarmRingtone.SYSTEM)
                 if (customRingtoneName != null) add(AlarmRingtone.CUSTOM)
             }
             ChoiceDialog(
@@ -977,10 +1030,10 @@ private fun AlarmEditPage(
                         label = if (option == AlarmRingtone.DEFAULT) {
                             stringResource(
                                 R.string.alarm_ringtone_default,
-                                ringtoneName(settings.defaultRingtone, customRingtoneName),
+                                ringtoneName(settings.defaultRingtone, customRingtoneName, systemRingtoneName),
                             )
                         } else {
-                            ringtoneName(option, customRingtoneName)
+                            ringtoneName(option, customRingtoneName, systemRingtoneName)
                         },
                         selected = option == ringtone,
                     )
@@ -993,6 +1046,11 @@ private fun AlarmEditPage(
                 footer = {
                     RingtoneDialogFooter(
                         hasCustom = customRingtoneName != null,
+                        hasSystem = systemRingtoneName != null,
+                        onPickSystem = {
+                            dialog = null
+                            systemPicker = true
+                        },
                         onImport = {
                             dialog = null
                             launchRingtoneImport()
@@ -1000,6 +1058,11 @@ private fun AlarmEditPage(
                         onRemoveCustom = {
                             onRemoveCustomRingtone()
                             if (ringtone == AlarmRingtone.CUSTOM) ringtone = AlarmRingtone.DEFAULT
+                            dialog = null
+                        },
+                        onRemoveSystem = {
+                            onRemoveSystemRingtone()
+                            if (ringtone == AlarmRingtone.SYSTEM) ringtone = AlarmRingtone.DEFAULT
                             dialog = null
                         },
                     )
@@ -1052,6 +1115,30 @@ private fun AlarmEditPage(
         }
 
         null -> Unit
+    }
+
+    if (systemPicker) {
+        SystemRingtonePickerDialog(
+            selectedUri = systemRingtoneUri,
+            onSelect = { chosen ->
+                systemPicker = false
+                if (onSelectSystemRingtone(chosen.uri, chosen.title)) {
+                    ringtone = AlarmRingtone.SYSTEM
+                } else {
+                    Toast.makeText(context, R.string.alarm_ringtone_system_select_failed, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onRemove = if (systemRingtoneName != null) {
+                {
+                    systemPicker = false
+                    onRemoveSystemRingtone()
+                    if (ringtone == AlarmRingtone.SYSTEM) ringtone = AlarmRingtone.DEFAULT
+                }
+            } else {
+                null
+            },
+            onDismiss = { systemPicker = false },
+        )
     }
 
     if (confirmDelete) {
@@ -1144,10 +1231,19 @@ private fun RepeatChip(
 }
 
 @Composable
-private fun ringtoneName(ringtone: AlarmRingtone, customRingtoneName: String? = null): String = when (ringtone) {
+private fun ringtoneName(
+    ringtone: AlarmRingtone,
+    customRingtoneName: String? = null,
+    systemRingtoneName: String? = null,
+): String = when (ringtone) {
     AlarmRingtone.MORNING -> stringResource(R.string.alarm_ringtone_morning)
     AlarmRingtone.BREEZE -> stringResource(R.string.alarm_ringtone_breeze)
     AlarmRingtone.BELL -> stringResource(R.string.alarm_ringtone_bell)
+    AlarmRingtone.SYSTEM -> if (systemRingtoneName != null) {
+        stringResource(R.string.alarm_ringtone_system_named, systemRingtoneName)
+    } else {
+        stringResource(R.string.alarm_ringtone_system)
+    }
     AlarmRingtone.CUSTOM -> if (customRingtoneName != null) {
         stringResource(R.string.alarm_ringtone_custom_named, customRingtoneName)
     } else {
@@ -1161,18 +1257,25 @@ private fun ringtoneLabel(
     ringtone: AlarmRingtone,
     defaultRingtone: AlarmRingtone,
     customRingtoneName: String? = null,
+    systemRingtoneName: String? = null,
 ): String =
     if (ringtone == AlarmRingtone.DEFAULT) {
-        stringResource(R.string.alarm_ringtone_default, ringtoneName(defaultRingtone, customRingtoneName))
+        stringResource(
+            R.string.alarm_ringtone_default,
+            ringtoneName(defaultRingtone, customRingtoneName, systemRingtoneName),
+        )
     } else {
-        ringtoneName(ringtone, customRingtoneName)
+        ringtoneName(ringtone, customRingtoneName, systemRingtoneName)
     }
 
 @Composable
 private fun RingtoneDialogFooter(
     hasCustom: Boolean,
+    hasSystem: Boolean,
+    onPickSystem: () -> Unit,
     onImport: () -> Unit,
     onRemoveCustom: () -> Unit,
+    onRemoveSystem: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1188,14 +1291,363 @@ private fun RingtoneDialogFooter(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            TextButton(onClick = onPickSystem) {
+                Text(text = stringResource(R.string.alarm_ringtone_system_choose))
+            }
             TextButton(onClick = onImport) {
                 Text(text = stringResource(R.string.alarm_ringtone_import))
             }
-            if (hasCustom) {
-                TextButton(onClick = onRemoveCustom) {
-                    Text(text = stringResource(R.string.alarm_ringtone_remove_custom), color = colors.error)
+        }
+        if (hasCustom || hasSystem) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (hasSystem) {
+                    TextButton(onClick = onRemoveSystem) {
+                        Text(text = stringResource(R.string.alarm_ringtone_system_remove), color = colors.error)
+                    }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                if (hasCustom) {
+                    TextButton(onClick = onRemoveCustom) {
+                        Text(text = stringResource(R.string.alarm_ringtone_remove_custom), color = colors.error)
+                    }
                 }
             }
+        }
+    }
+}
+
+/** Searchable list of every alarm / ringtone / notification sound exposed by the system. */
+@Composable
+private fun SystemRingtonePickerDialog(
+    selectedUri: String?,
+    onSelect: (SystemRingtone) -> Unit,
+    onRemove: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val palette = ClockDesign.palette
+    val colors = MaterialTheme.colorScheme
+    val items = remember { SystemRingtoneCatalog.load(context) }
+    var query by remember { mutableStateOf("") }
+    val keyword = query.trim()
+    val filtered = remember(items, keyword) {
+        if (keyword.isEmpty()) {
+            items
+        } else {
+            items.filter {
+                it.title.contains(keyword, ignoreCase = true) || it.uri.contains(keyword, ignoreCase = true)
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.card,
+        shape = ClockLargeShape,
+        title = {
+            Text(
+                text = stringResource(R.string.alarm_ringtone_system_dialog_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it.take(40) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.alarm_ringtone_system_search_hint)) },
+                    singleLine = true,
+                    shape = ClockSmallShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outlineVariant,
+                        focusedContainerColor = palette.editorField,
+                        unfocusedContainerColor = palette.editorField,
+                        cursorColor = colors.primary,
+                    ),
+                )
+                Spacer(Modifier.height(8.dp))
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.alarm_ringtone_system_empty),
+                        modifier = Modifier.padding(vertical = 18.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedContentColor(),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(filtered, key = { it.uri }) { item ->
+                            val selected = item.uri == selectedUri
+                            val rowInteraction = remember(item.uri) { MutableInteractionSource() }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(ClockSmallShape)
+                                    .background(if (selected) colors.primary.copy(alpha = 0.10f) else androidx.compose.ui.graphics.Color.Transparent)
+                                    .clickableWithFeedback(
+                                        interactionSource = rowInteraction,
+                                        role = Role.RadioButton,
+                                        onClick = { onSelect(item) },
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (selected) colors.primary else colors.onSurface,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2,
+                                )
+                                if (selected) {
+                                    ActionIcon(
+                                        type = ActionIconType.CHECK,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = colors.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+        dismissButton = if (onRemove != null) {
+            {
+                TextButton(onClick = onRemove) {
+                    Text(text = stringResource(R.string.alarm_ringtone_system_remove), color = colors.error)
+                }
+            }
+        } else {
+            null
+        },
+    )
+}
+
+/** Live permission / battery-optimization state, refreshed whenever the page resumes. */
+private data class PermissionStatus(
+    val notification: Boolean,
+    val exactAlarm: Boolean,
+    val fullScreen: Boolean,
+    val ignoringBattery: Boolean,
+)
+
+@Composable
+private fun rememberPermissionStatus(): PermissionStatus {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tick++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return remember(tick, context) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val powerManager = context.getSystemService(PowerManager::class.java)
+        PermissionStatus(
+            notification = AlarmNotifier.canPostNotifications(context),
+            exactAlarm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager?.canScheduleExactAlarms() == true,
+            fullScreen = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || AlarmNotifier.canUseFullScreenIntent(context),
+            ignoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true,
+        )
+    }
+}
+
+private fun appDetailsIntent(context: Context): Intent = Intent(
+    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+    Uri.fromParts("package", context.packageName, null),
+).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+private fun startFirstAvailable(context: Context, vararg intents: Intent): Boolean {
+    for (intent in intents) {
+        val opened = runCatching {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }.getOrDefault(false)
+        if (opened) return true
+    }
+    return false
+}
+
+@Composable
+private fun PermissionGuideDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val status = rememberPermissionStatus()
+    var requestedNotification by remember { mutableStateOf(false) }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val grantedText = stringResource(R.string.settings_permissions_granted)
+    val deniedText = stringResource(R.string.settings_permissions_denied)
+    val enableText = stringResource(R.string.settings_permissions_action_enable)
+    val settingsText = stringResource(R.string.settings_permissions_action_settings)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ClockDesign.palette.card,
+        shape = ClockLargeShape,
+        title = {
+            Text(
+                text = stringResource(R.string.settings_permissions),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            ) {
+                PermissionRow(
+                    title = stringResource(R.string.settings_permissions_notification),
+                    desc = stringResource(R.string.settings_permissions_notification_desc),
+                    granted = status.notification,
+                    grantedText = grantedText,
+                    deniedText = deniedText,
+                    actionLabel = if (!status.notification && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !requestedNotification) enableText else settingsText,
+                    onAction = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !status.notification && !requestedNotification) {
+                            requestedNotification = true
+                            runCatching { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        } else {
+                            startFirstAvailable(
+                                context,
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                                appDetailsIntent(context),
+                            )
+                        }
+                    },
+                )
+                PermissionRow(
+                    title = stringResource(R.string.settings_permissions_exact_alarm),
+                    desc = stringResource(R.string.settings_permissions_exact_alarm_desc),
+                    granted = status.exactAlarm,
+                    grantedText = grantedText,
+                    deniedText = deniedText,
+                    actionLabel = if (status.exactAlarm) settingsText else enableText,
+                    onAction = {
+                        val intents = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            arrayOf(
+                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", context.packageName, null)),
+                                appDetailsIntent(context),
+                            )
+                        } else {
+                            arrayOf(appDetailsIntent(context))
+                        }
+                        startFirstAvailable(context, *intents)
+                    },
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    PermissionRow(
+                        title = stringResource(R.string.settings_permissions_fullscreen),
+                        desc = stringResource(R.string.settings_permissions_fullscreen_desc),
+                        granted = status.fullScreen,
+                        grantedText = grantedText,
+                        deniedText = deniedText,
+                        actionLabel = if (status.fullScreen) settingsText else enableText,
+                        onAction = {
+                            startFirstAvailable(
+                                context,
+                                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", context.packageName, null)),
+                                appDetailsIntent(context),
+                            )
+                        },
+                    )
+                }
+                PermissionRow(
+                    title = stringResource(R.string.settings_permissions_battery),
+                    desc = stringResource(R.string.settings_permissions_battery_desc),
+                    granted = status.ignoringBattery,
+                    grantedText = grantedText,
+                    deniedText = deniedText,
+                    actionLabel = if (status.ignoringBattery) settingsText else enableText,
+                    onAction = {
+                        startFirstAvailable(
+                            context,
+                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                            appDetailsIntent(context),
+                        )
+                    },
+                )
+                PermissionRow(
+                    title = stringResource(R.string.settings_permissions_autostart),
+                    desc = stringResource(R.string.settings_permissions_autostart_desc),
+                    granted = null,
+                    grantedText = grantedText,
+                    deniedText = deniedText,
+                    actionLabel = settingsText,
+                    onAction = { startFirstAvailable(context, appDetailsIntent(context)) },
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_permissions_autostart_guide),
+                    style = MaterialTheme.typography.bodySmall,
+                    lineHeight = 19.sp,
+                    color = mutedContentColor(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_ok))
+            }
+        },
+    )
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    desc: String,
+    granted: Boolean?,
+    grantedText: String,
+    deniedText: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedContentColor(),
+            )
+            if (granted != null) {
+                Text(
+                    text = if (granted) grantedText else deniedText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        TextButton(onClick = onAction) {
+            Text(text = actionLabel)
         }
     }
 }
@@ -1236,15 +1688,20 @@ private fun Int.toDays(): Set<DayOfWeek> =
 private fun AlarmSettingsPage(
     settings: ClockSettings,
     customRingtoneName: String?,
+    systemRingtoneName: String?,
+    systemRingtoneUri: String?,
     holidayData: HolidayDataInfo,
     onImportCustomRingtone: (Uri) -> Boolean,
     onRemoveCustomRingtone: () -> Unit,
+    onSelectSystemRingtone: (String, String) -> Boolean,
+    onRemoveSystemRingtone: () -> Unit,
     onImportCustomHolidays: (Uri) -> Boolean,
     onRemoveCustomHolidays: () -> Unit,
     onUpdate: (ClockSettings) -> Unit,
     onBack: () -> Unit,
 ) {
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
+    var systemPicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val ringtonePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -1306,7 +1763,7 @@ private fun AlarmSettingsPage(
                         RowDivider()
                         SettingsRow(
                             title = stringResource(R.string.settings_default_ringtone),
-                            value = ringtoneName(settings.defaultRingtone, customRingtoneName),
+                            value = ringtoneName(settings.defaultRingtone, customRingtoneName, systemRingtoneName),
                             onClick = { dialog = SettingsDialog.DEFAULT_RINGTONE },
                         )
                         RowDivider()
@@ -1334,6 +1791,15 @@ private fun AlarmSettingsPage(
                             },
                         )
                     }
+                }
+            }
+            item(key = "card-permissions") {
+                ZenCard {
+                    SettingsRow(
+                        title = stringResource(R.string.settings_permissions),
+                        subtitle = stringResource(R.string.settings_permissions_summary),
+                        onClick = { dialog = SettingsDialog.PERMISSIONS },
+                    )
                 }
             }
             item(key = "section-other") {
@@ -1408,13 +1874,14 @@ private fun AlarmSettingsPage(
                 add(AlarmRingtone.MORNING)
                 add(AlarmRingtone.BREEZE)
                 add(AlarmRingtone.BELL)
+                if (systemRingtoneName != null) add(AlarmRingtone.SYSTEM)
                 if (customRingtoneName != null) add(AlarmRingtone.CUSTOM)
             }
             ChoiceDialog(
                 title = stringResource(R.string.settings_default_ringtone),
                 options = options.map { ringtone ->
                     ChoiceOption(
-                        label = ringtoneName(ringtone, customRingtoneName),
+                        label = ringtoneName(ringtone, customRingtoneName, systemRingtoneName),
                         selected = ringtone == settings.defaultRingtone,
                     )
                 },
@@ -1426,6 +1893,11 @@ private fun AlarmSettingsPage(
                 footer = {
                     RingtoneDialogFooter(
                         hasCustom = customRingtoneName != null,
+                        hasSystem = systemRingtoneName != null,
+                        onPickSystem = {
+                            dialog = null
+                            systemPicker = true
+                        },
                         onImport = {
                             dialog = null
                             launchRingtoneImport()
@@ -1434,10 +1906,16 @@ private fun AlarmSettingsPage(
                             onRemoveCustomRingtone()
                             dialog = null
                         },
+                        onRemoveSystem = {
+                            onRemoveSystemRingtone()
+                            dialog = null
+                        },
                     )
                 },
             )
         }
+
+        SettingsDialog.PERMISSIONS -> PermissionGuideDialog(onDismiss = { dialog = null })
 
         SettingsDialog.HOLIDAYS -> {
             val summary = holidaySummaryText(holidayData)
@@ -1490,6 +1968,29 @@ private fun AlarmSettingsPage(
         )
 
         null -> Unit
+    }
+
+    if (systemPicker) {
+        SystemRingtonePickerDialog(
+            selectedUri = systemRingtoneUri,
+            onSelect = { chosen ->
+                systemPicker = false
+                if (onSelectSystemRingtone(chosen.uri, chosen.title)) {
+                    onUpdate(settings.copy(defaultRingtone = AlarmRingtone.SYSTEM))
+                } else {
+                    Toast.makeText(context, R.string.alarm_ringtone_system_select_failed, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onRemove = if (systemRingtoneName != null) {
+                {
+                    systemPicker = false
+                    onRemoveSystemRingtone()
+                }
+            } else {
+                null
+            },
+            onDismiss = { systemPicker = false },
+        )
     }
 }
 

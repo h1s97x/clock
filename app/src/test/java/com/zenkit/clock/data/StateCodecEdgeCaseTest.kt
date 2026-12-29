@@ -56,6 +56,15 @@ class StateCodecEdgeCaseTest {
     }
 
     @Test
+    fun `stopwatch decode treats a negative start timestamp as missing and pauses`() {
+        val decoded = StateCodec.decodeStopwatch("1|RUNNING|-5|100|200")
+        assertEquals(StopwatchState.Status.PAUSED, decoded.status)
+        assertEquals(null, decoded.startedAtElapsedMillis)
+        assertEquals(100L, decoded.accumulatedBeforeStartMillis)
+        assertEquals(listOf(200L), decoded.lapEndMillis)
+    }
+
+    @Test
     fun `timer decoding keeps the first duplicate id and skips short or unknown lines`() {
         val raw = listOf(
             "2|1|甲|5000|||IDLE",

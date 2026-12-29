@@ -53,7 +53,7 @@ object StateCodec {
             val fields = raw.split(FIELD_SEP)
             if (fields.size < 5 || fields[0] != VERSION) return StopwatchState()
             val status = StopwatchState.Status.valueOf(fields[1])
-            val startedAt = fields[2].toLongOrNull()
+            val startedAt = fields[2].toLongOrNull()?.takeIf { it >= 0L }
             val accumulated = fields[3].toLongOrNull()?.coerceAtLeast(0) ?: 0L
             val laps = if (fields[4].isBlank()) {
                 emptyList()

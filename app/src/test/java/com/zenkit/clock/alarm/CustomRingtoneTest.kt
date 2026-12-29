@@ -11,6 +11,8 @@ import com.zenkit.clock.testing.FakeAlarmScheduler
 import com.zenkit.clock.testing.FakeTimeSource
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.time.ZoneId
 import kotlin.test.Test
@@ -45,6 +47,31 @@ class CustomRingtoneTest {
             assertTrue(store.exists())
             assertContentEquals(byteArrayOf(9, 8), store.file.readBytes())
 
+            store.clear()
+            assertFalse(store.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `custom ringtone store keeps the previous file and cleans temp files when saving fails`() {
+        val dir = tempDir()
+        try {
+            val store = CustomRingtoneStore(File(dir, "ringtones"))
+            assertTrue(store.save(ByteArrayInputStream(byteArrayOf(1, 2, 3))))
+            val failing = object : InputStream() {
+                private var reads = 0
+                override fun read(): Int = if (reads++ < 2) 4 else throw IOException("boom")
+            }
+            assertFalse(store.save(failing))
+            assertContentEquals(byteArrayOf(1, 2, 3), store.file.readBytes())
+            assertFalse(File(store.file.parentFile, "custom_ringtone.tmp").exists())
+            assertFalse(File(store.file.parentFile, "custom_ringtone.bak").exists())
+
+            assertTrue(store.save(ByteArrayInputStream(byteArrayOf(9))))
+            assertContentEquals(byteArrayOf(9), store.file.readBytes())
+            assertFalse(File(store.file.parentFile, "custom_ringtone.bak").exists())
             store.clear()
             assertFalse(store.exists())
         } finally {

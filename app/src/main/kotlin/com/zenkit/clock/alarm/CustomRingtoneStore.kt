@@ -22,6 +22,7 @@ class CustomRingtoneStore(private val directory: File) {
     fun save(input: InputStream): Boolean {
         if (!directory.exists() && !directory.mkdirs()) return false
         val temp = File(directory, "$FILE_NAME.tmp")
+        val backup = File(directory, "$FILE_NAME.bak")
         val copied = runCatching {
             temp.delete()
             input.use { source -> temp.outputStream().use { sink -> source.copyTo(sink) } }
@@ -31,12 +32,19 @@ class CustomRingtoneStore(private val directory: File) {
             temp.delete()
             return false
         }
-        val replaced = runCatching {
-            if (file.exists()) file.delete()
-            temp.renameTo(file)
-        }.getOrDefault(false)
-        temp.delete()
-        return replaced
+        backup.delete()
+        // Move the previous file aside first so a failed rename cannot lose the user's ringtone.
+        if (file.exists() && !file.renameTo(backup)) {
+            temp.delete()
+            return false
+        }
+        if (!temp.renameTo(file)) {
+            temp.delete()
+            if (backup.exists()) backup.renameTo(file)
+            return false
+        }
+        backup.delete()
+        return true
     }
 
     /** Removes the imported ringtone (and any leftover temporary file). */
@@ -44,6 +52,7 @@ class CustomRingtoneStore(private val directory: File) {
         runCatching {
             file.delete()
             File(directory, "$FILE_NAME.tmp").delete()
+            File(directory, "$FILE_NAME.bak").delete()
         }
     }
 

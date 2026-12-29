@@ -3,6 +3,10 @@ package com.zenkit.clock.alarm
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -66,8 +70,10 @@ import com.zenkit.clock.R
 import com.zenkit.clock.domain.time.AlarmRingtone
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.DismissMode
+import com.zenkit.clock.domain.time.FlipDetector
 import com.zenkit.clock.domain.time.RingAlert
 import com.zenkit.clock.domain.time.RingVolume
+import com.zenkit.clock.domain.time.ShakeDetector
 import com.zenkit.clock.domain.time.TimeFormat
 import com.zenkit.clock.domain.time.VibrateMode
 import com.zenkit.clock.ui.ClockMotion
@@ -98,11 +104,13 @@ object RingLauncher {
 /**
  * Full-screen alarm ring page. Plays the ringtone (with optional fade-in), vibrates according to
  * [VibrateMode], stops automatically after the configured ring duration, and offers 稍后提醒 / 关闭.
+ * Depending on [ClockSettings.dismissMode] it also listens for the volume key, a shake or a flip.
  */
 class RingActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
+    private var accelerometerListener: SensorEventListener? = null
     private var settings: ClockSettings = ClockSettings()
     private var targetVolume: Float = 1f
     private var fadeStartedAt: Long = 0L
@@ -144,7 +152,7 @@ class RingActivity : ComponentActivity() {
                 if (shown != null) {
                     RingScreen(
                         alert = shown,
-                        volumeKeyDismiss = settings.dismissMode == DismissMode.VOLUME_KEY,
+                        dismissMode = settings.dismissMode,
                         onSnooze = ::snooze,
                         onDismiss = ::dismiss,
                     )
@@ -223,6 +231,7 @@ class RingActivity : ComponentActivity() {
             handler.post(fadeRunnable)
         }
         startVibration(alert.vibrate)
+        startGestureDetection()
         handler.removeCallbacks(autoStopRunnable)
         handler.postDelayed(autoStopRunnable, settings.ringDurationMinutes.coerceAtLeast(1) * 60_000L)
     }
@@ -237,6 +246,43 @@ class RingActivity : ComponentActivity() {
         mediaPlayer = null
         runCatching { vibrator?.cancel() }
         vibrator = null
+        stopGestureDetection()
+    }
+
+    /** Registers the accelerometer only when the configured dismiss mode uses shake or flip. */
+    private fun startGestureDetection() {
+        stopGestureDetection()
+        val mode = settings.dismissMode
+        if (mode != DismissMode.SHAKE && mode != DismissMode.FLIP) return
+        val manager = getSystemService(SensorManager::class.java) ?: return
+        val sensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        val shakeDetector = if (mode == DismissMode.SHAKE) ShakeDetector() else null
+        val flipDetector = if (mode == DismissMode.FLIP) FlipDetector() else null
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                if (currentAlert == null) return
+                val timestampMillis = event.timestamp / 1_000_000L
+                val triggered = shakeDetector?.onSample(event.values[0], event.values[1], event.values[2], timestampMillis) == true ||
+                    flipDetector?.onSample(event.values[0], event.values[1], event.values[2], timestampMillis) == true
+                if (triggered) {
+                    handler.post {
+                        if (currentAlert != null) finishRing()
+                    }
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        val registered = runCatching {
+            manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        }.getOrDefault(false)
+        if (registered) accelerometerListener = listener
+    }
+
+    private fun stopGestureDetection() {
+        val listener = accelerometerListener ?: return
+        accelerometerListener = null
+        runCatching { getSystemService(SensorManager::class.java)?.unregisterListener(listener) }
     }
 
     private fun alarmStreamFraction(): Float {
@@ -302,12 +348,18 @@ class RingActivity : ComponentActivity() {
 @Composable
 fun RingScreen(
     alert: RingAlert,
-    volumeKeyDismiss: Boolean,
+    dismissMode: DismissMode,
     onSnooze: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val palette = ClockDesign.palette
+    val dismissHint = when (dismissMode) {
+        DismissMode.VOLUME_KEY -> stringResource(R.string.alarm_ring_volume_hint)
+        DismissMode.SHAKE -> stringResource(R.string.alarm_ring_shake_hint)
+        DismissMode.FLIP -> stringResource(R.string.alarm_ring_flip_hint)
+        DismissMode.BUTTON -> null
+    }
     val today = LocalDate.now()
     val label = alert.label.ifBlank { stringResource(R.string.alarm_ring_label_default) }
     val dateText = "${TimeFormat.formatShortDate(today)} ${TimeFormat.weekdayShort(today.dayOfWeek)}"
@@ -471,10 +523,10 @@ fun RingScreen(
                             .fillMaxWidth()
                             .height(60.dp),
                     )
-                    if (volumeKeyDismiss) {
+                    if (dismissHint != null) {
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = stringResource(R.string.alarm_ring_volume_hint),
+                            text = dismissHint,
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                             color = mutedContentColor(),
                         )

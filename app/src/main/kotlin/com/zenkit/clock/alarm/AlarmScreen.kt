@@ -1088,6 +1088,8 @@ private fun dismissModeName(mode: DismissMode): String = stringResource(
     when (mode) {
         DismissMode.BUTTON -> R.string.settings_dismiss_button
         DismissMode.VOLUME_KEY -> R.string.settings_dismiss_volume
+        DismissMode.SHAKE -> R.string.settings_dismiss_shake
+        DismissMode.FLIP -> R.string.settings_dismiss_flip
     },
 )
 

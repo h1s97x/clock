@@ -158,6 +158,8 @@
     <string name="alarm_ring_snooze_button">稍后提醒（%1$d 分钟后）</string>
     <string name="alarm_ring_dismiss">关闭</string>
     <string name="alarm_ring_volume_hint">按音量键也可关闭闹钟</string>
+    <string name="alarm_ring_shake_hint">摇动手机也可关闭闹钟</string>
+    <string name="alarm_ring_flip_hint">翻转手机也可关闭闹钟</string>
     <string name="alarm_ring_label_default">闹钟</string>
     <string name="alarm_settings_title">闹钟设置</string>
     <string name="settings_section_alarm">响铃</string>
@@ -168,6 +170,8 @@
     <string name="settings_dismiss_mode">响铃关闭方式</string>
     <string name="settings_dismiss_button">按钮关闭</string>
     <string name="settings_dismiss_volume">按音量键关闭</string>
+    <string name="settings_dismiss_shake">摇动手机关闭</string>
+    <string name="settings_dismiss_flip">翻转手机关闭</string>
     <string name="settings_default_ringtone">默认铃声</string>
     <string name="settings_upcoming_notify">即将响铃通知</string>
     <string name="settings_upcoming_notify_desc">响铃前 15 分钟在通知栏提醒</string>

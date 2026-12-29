@@ -4,6 +4,8 @@ package com.zenkit.clock.domain.time
 enum class DismissMode(val key: String) {
     BUTTON("button"),
     VOLUME_KEY("volume"),
+    SHAKE("shake"),
+    FLIP("flip"),
     ;
 
     companion object {

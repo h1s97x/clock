@@ -197,6 +197,10 @@
     <string name="settings_privacy_content">本应用不收集、不上传任何个人信息。所有闹钟、计时器、预设与设置仅保存在本机。\n\n应用不申请网络权限，完全离线运行。</string>
     <string name="settings_version">版本号</string>
 
+    <string name="widget_clock_label">时钟</string>
+    <string name="widget_clock_description">桌面数字时钟，显示当前时间、日期与下一条闹钟</string>
+    <string name="widget_next_alarm_none">暂无闹钟</string>
+
     <string-array name="alarm_weekday_short">
         <item>一</item>
         <item>二</item>

@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="clock_window_background">#0D0F13</color>
+    <color name="widget_clock_background">#171A21</color>
+    <color name="widget_clock_stroke">#2A2F3A</color>
+    <color name="widget_clock_text_primary">#F5F7FA</color>
+    <color name="widget_clock_text_secondary">#9AA1AC</color>
+    <color name="widget_clock_accent">#8E93FF</color>
 </resources>

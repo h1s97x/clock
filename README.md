@@ -54,4 +54,6 @@
 
 ## 许可证
 
-未附带独立开源许可证文件，默认保留所有权利，复用请联系作者。
+本项目采用 [Apache License 2.0](LICENSE)。
+
+Copyright 2026 H1S97X

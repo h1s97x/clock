@@ -102,6 +102,10 @@ The format is based on Keep a Changelog.
 - 节假日数据：闹钟设置页新增「节假日数据」入口与对话框，可查看当前数据覆盖年份、休息日与补班日数量，支持通过系统文件选择器导入离线 UTF-8 文本文件（每行 `YYYY-MM-DD 休` 或 `YYYY-MM-DD 班`，`off` / `work` 为别名，`#` 为注释）扩展或替换内置 2024–2027 年数据，并可一键恢复内置数据；新增 `HolidayDataFormat` / `HolidayDataInfo`、`ChinaHolidays` 可切换的自定义日历覆盖、`ClockRepository` 持久化与 `AlarmViewModel.importCustomHolidays` / `removeCustomHolidays`，导入或恢复后自动重新调度所有闹钟并刷新桌面小组件；`InfoDialog` 支持底部扩展内容；新增 4 个节假日数据格式与导入持久化单测。
 - 桌面小组件：新增 4×2 数字时钟小组件（`widget/ClockWidgetProvider`、`ClockWidgetText`、`res/layout/widget_clock.xml`、`res/xml/clock_widget_info.xml` 与深浅色配色），显示当前时间（24 小时制 `TextClock`）、日期星期与下一条开启的闹钟；点击打开应用并跳到世界时钟页；支持列表 / 时间 / 时区 / 日期变化刷新与午夜自动刷新日期；新增 4 个小组件文案与下一条闹钟计算单测。
 - 闹钟：支持导入本地音频作为自定义铃声（闹钟编辑页与设置页的铃声对话框底部「导入本地音频」），通过系统文件选择器选取后复制到应用私有目录并持久化显示名称，无需存储权限；新增 `AlarmRingtone.CUSTOM`、`CustomRingtoneStore`、`ClockRepository` 自定义铃声名称读写、`AlarmViewModel.customRingtoneName` / `importCustomRingtone` / `removeCustomRingtone`，响铃页优先播放导入的音频并在文件缺失或无法解码时回退内置提示音；删除自定义铃声或文件丢失时自动将相关设置与闹钟回退到内置铃声；新增 7 个自定义铃声单测。
+- 后台响铃：闹钟调度改用 `AlarmManager.setAlarmClock()`（未授予精确闹钟权限时降级为 `setAndAllowWhileIdle`），到点由 `AlarmReceiver` 启动前台服务 `AlarmRingService`（`mediaPlayback` 类型 + 唤醒锁）在后台直接播铃、渐响与震动，同时发出高优先级通知（含「稍后提醒 / 关闭」操作）并附带 full-screen intent 拉起 `RingActivity`（锁屏也能弹出）；Android 14+ 未授予全屏通知权限或未授予通知权限时自动降级为前台服务 + 高优先级通知；`BootReceiver` 补充 `MY_PACKAGE_REPLACED`，开机、应用更新、系统时间 / 时区变化后统一由 `AlarmPlanner` 重排闹钟与即将响铃通知；清单权限新增 `USE_EXACT_ALARM`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`；闹钟设置页新增「权限与后台运行」入口与引导对话框，展示通知、精确闹钟、全屏通知、忽略电池优化状态并跳转对应系统设置（可请求通知权限），附国产 ROM 自启动设置路径说明，返回页面自动刷新状态；新增 8 个 `AlarmPlanner` 调度单测。
+- 系统铃声：新增 `SystemRingtoneCatalog`，通过 `RingtoneManager` 枚举系统闹钟 / 来电 / 通知铃声并按标题排序去重；新增 `AlarmRingtone.SYSTEM`、`ClockRepository` 系统铃声 URI 与名称持久化、`AlarmViewModel.selectSystemRingtone` / `removeSystemRingtone`；闹钟编辑页与设置页的铃声对话框新增「选择系统铃声」入口（可搜索、选中高亮、可清除），选中后响铃及前台服务统一经 `AlarmRingtonePlayer` 播放，铃声不可用时自动回退内置「晨光」；新增 3 个系统铃声目录与 7 个铃声选择 / URI 持久化单测。
+- 自定义铃声：导入本地音频改为优先通过系统文件选择器 `OpenDocument` 并 `takePersistableUriPermission` 持久化只读 URI 权限（重启应用 / 设备后仍可播放），不可持久化时回退为复制到私有目录；`ClockRepository` 与 `AlarmViewModel` 新增自定义铃声 URI 读写与 `setCustomRingtoneUri`，不可读的 URI 在启动时自动清理并回退内置铃声，删除时释放持久化权限。
+- 世界时钟：`CityCatalog` 改为从系统 tzdb 读取全部时区（约 600 个），叠加中文城市 / 时区名映射，其余回退为时区尾段名称，按拼音 A–Z（含 `#`）分组并支持中文、英文、拼音、首字母与时区 ID 搜索；UTC 偏移随夏令时实时计算；基准时区与添加城市对话框均支持全量时区；新增 `WorldClockFold` 与顶部折叠头部，列表上滑时 Canvas 模拟表盘平滑折叠为数字时钟、说明行淡出，回滑还原；新增 4 个城市目录单测与 `WorldClockFold` 单测。
 
 ### Fixed
 
@@ -110,3 +114,4 @@ The format is based on Keep a Changelog.
 ### Docs
 
 - CHANGELOG 开头的项目名去掉 ZenKit 前缀，统一为「Clock」。README、TODO 已同步上述功能与剩余限制。
+- README、TODO 同步本轮后台响铃、权限引导、系统 / 自定义铃声、全量时区与世界时钟折叠动画的功能说明、权限表、待真机验证清单与已知限制。

@@ -31,7 +31,7 @@
 ./gradlew :app:assembleDebug -PzenkitCommonPath=<zenkit-common 路径> --offline
 ```
 
-联网环境可去掉 `--offline`。构建完成后把 APK 拷贝到手机安装，或通过 `adb install` 安装。
+联网环境可去掉 `--offline`。构建完成后把 APK 拷贝到手机安装，或通过 `adb install` 安装。真机 / 模拟器逐项验收步骤见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。
 
 ## 权限与隐私
 

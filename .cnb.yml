@@ -1,3 +1,5 @@
+# CNB 流水线配置：main 分支运行骨架检查、编译并运行单元测试，再用官方 tencentcom/git-sync 插件同步到 GitHub 同名仓库。
+# 共享库 zenkit-common 通过 JitPack 坐标 com.github.h1s97x:common:v0.1.0 解析（首次解析需要联网），构建环境见 ci/android.Dockerfile。
 main:
   push:
     - name: clock-skeleton-check
@@ -10,6 +12,20 @@ main:
             test -f app/build.gradle.kts
             test -f docs/DECISION.md
             echo "ZenKit Clock skeleton OK. Android SDK build will be enabled after zenkit-infra is available."
+    # 推送 main 触发：编译 debug APK 并运行单元测试，构建环境见 ci/android.Dockerfile
+    - name: build-and-test
+      docker:
+        build:
+          dockerfile: ./ci/android.Dockerfile
+      volumes:
+        - gradle:/root/.gradle:copy-on-write
+      stages:
+        - name: build and unit test
+          script: |
+            set -e
+            chmod +x ./gradlew
+            ./gradlew :app:testDebugUnitTest :app:assembleDebug \
+              --no-daemon --console=plain
     # push 到 main 后自动同步到 GitHub（h1s97x/clock）
     # 凭据（GITHUB_USERNAME / GITHUB_TOKEN）存放在密钥仓库 secret-env，通过 imports 引用
     - name: sync-to-github

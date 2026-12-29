@@ -40,7 +40,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -164,10 +163,19 @@ fun TimerScreen(viewModel: TimerViewModel) {
                     ActiveTimerCard(
                         timer = timer,
                         nowMillis = now,
-                        onStart = { ensureNotificationPermission(); viewModel.start(timer.id) },
+                        onStart = {
+                            ensureNotificationPermission()
+                            viewModel.start(timer.id)
+                        },
                         onPause = { viewModel.pause(timer.id) },
-                        onResume = { ensureNotificationPermission(); viewModel.resume(timer.id) },
-                        onRestart = { ensureNotificationPermission(); viewModel.restart(timer.id) },
+                        onResume = {
+                            ensureNotificationPermission()
+                            viewModel.resume(timer.id)
+                        },
+                        onRestart = {
+                            ensureNotificationPermission()
+                            viewModel.restart(timer.id)
+                        },
                         onClose = { viewModel.remove(timer.id) },
                         modifier = Modifier.animateItem(),
                     )
@@ -266,7 +274,10 @@ fun TimerScreen(viewModel: TimerViewModel) {
                 items(presets, key = { "preset-${it.id}" }) { preset ->
                     PresetRow(
                         preset = preset,
-                        onStart = { ensureNotificationPermission(); viewModel.startPreset(preset) },
+                        onStart = {
+                            ensureNotificationPermission()
+                            viewModel.startPreset(preset)
+                        },
                         onEdit = {
                             val parts = TimeFormat.splitDuration(preset.durationMillis)
                             presetDraft = PresetDraft(

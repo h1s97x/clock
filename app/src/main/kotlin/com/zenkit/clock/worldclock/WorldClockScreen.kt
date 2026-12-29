@@ -90,10 +90,10 @@ import com.zenkit.clock.ui.rememberClockHaptics
 import com.zenkit.clock.ui.rememberFrameClockState
 import com.zenkit.clock.ui.rememberPressedScale
 import com.zenkit.clock.ui.rememberWallClockMillis
-import com.zenkit.clock.ui.zoneOffsetLabel
 import com.zenkit.clock.ui.theme.ClockDesign
 import com.zenkit.clock.ui.theme.ClockLargeShape
 import com.zenkit.clock.ui.theme.ClockSmallShape
+import com.zenkit.clock.ui.zoneOffsetLabel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId

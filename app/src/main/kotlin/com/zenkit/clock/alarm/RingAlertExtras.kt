@@ -47,8 +47,11 @@ object RingAlertExtras {
     }
 
     fun toSnoozeIntent(context: Context, alert: RingAlert): Intent =
-        write(Intent(context, AlarmReceiver::class.java).apply {
-            action = AlarmReceiver.ACTION_FIRE_SNOOZE
-            data = android.net.Uri.parse("zenkitclock://alarm/${alert.alarmId}/snooze")
-        }, alert)
+        write(
+            Intent(context, AlarmReceiver::class.java).apply {
+                action = AlarmReceiver.ACTION_FIRE_SNOOZE
+                data = android.net.Uri.parse("zenkitclock://alarm/${alert.alarmId}/snooze")
+            },
+            alert,
+        )
 }

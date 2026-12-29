@@ -1,8 +1,8 @@
 package com.zenkit.clock.domain.time
 
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import java.time.Instant
 
 class WorldClockTest {
     @Test

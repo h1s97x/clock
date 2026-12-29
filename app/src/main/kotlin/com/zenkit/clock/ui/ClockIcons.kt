@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -89,7 +88,19 @@ fun NavTabIcon(
 }
 
 enum class ActionIconType {
-    PLUS, BACK, CLOSE, SETTINGS, FLAG, PLAY, PAUSE, RESET, EDIT, DELETE, DRAG, CHEVRON_RIGHT, CHECK,
+    PLUS,
+    BACK,
+    CLOSE,
+    SETTINGS,
+    FLAG,
+    PLAY,
+    PAUSE,
+    RESET,
+    EDIT,
+    DELETE,
+    DRAG,
+    CHEVRON_RIGHT,
+    CHECK,
 }
 
 /** Hand-drawn action icons matching the tab icons (24dp grid, round caps). */

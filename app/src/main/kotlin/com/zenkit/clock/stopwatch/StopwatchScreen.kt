@@ -80,8 +80,8 @@ import com.zenkit.clock.ui.ScreenTitle
 import com.zenkit.clock.ui.TabularNumbers
 import com.zenkit.clock.ui.TagPill
 import com.zenkit.clock.ui.ZenCard
-import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.clickableWithFeedback
+import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.mutedContentColor
 import com.zenkit.clock.ui.rememberClockHaptics
 import com.zenkit.clock.ui.rememberElapsedRealtimeState

@@ -84,6 +84,38 @@ class WorldClockViewModelTest {
     }
 
     @Test
+    fun `base zone defaults to system and persists a chosen zone`() {
+        val store = InMemoryKeyValueStore()
+        val viewModel = WorldClockViewModel(ClockRepository(store))
+        assertEquals(null, viewModel.baseZoneId.value)
+
+        assertTrue(viewModel.setBaseZoneId("America/New_York"))
+        assertEquals("America/New_York", viewModel.baseZoneId.value)
+
+        val reloaded = WorldClockViewModel(ClockRepository(store))
+        assertEquals("America/New_York", reloaded.baseZoneId.value)
+    }
+
+    @Test
+    fun `base zone rejects unknown zones and keeps the current value`() {
+        val viewModel = WorldClockViewModel(ClockRepository(InMemoryKeyValueStore()))
+        assertTrue(viewModel.setBaseZoneId("Asia/Tokyo"))
+        assertFalse(viewModel.setBaseZoneId("Not/AZone"))
+        assertFalse(viewModel.setBaseZoneId(""))
+        assertEquals("Asia/Tokyo", viewModel.baseZoneId.value)
+    }
+
+    @Test
+    fun `clearing base zone returns to following the system`() {
+        val store = InMemoryKeyValueStore()
+        val viewModel = WorldClockViewModel(ClockRepository(store))
+        assertTrue(viewModel.setBaseZoneId("Europe/London"))
+        assertTrue(viewModel.setBaseZoneId(null))
+        assertEquals(null, viewModel.baseZoneId.value)
+        assertEquals(null, WorldClockViewModel(ClockRepository(store)).baseZoneId.value)
+    }
+
+    @Test
     fun `move city by delta shifts one slot and clamps at the ends`() {
         val viewModel = WorldClockViewModel(ClockRepository(InMemoryKeyValueStore()))
         assertTrue(viewModel.moveCityBy("Asia/Tokyo", -1))

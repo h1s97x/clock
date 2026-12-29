@@ -13,6 +13,20 @@ class WorldClockViewModel(
     private val _zoneIds = MutableStateFlow(repository.loadWorldZoneIds())
     val zoneIds: StateFlow<List<String>> = _zoneIds.asStateFlow()
 
+    private val _baseZoneId = MutableStateFlow(repository.loadWorldBaseZoneId())
+
+    /** User-picked base zone for the dial and relative offsets; null means follow the system zone. */
+    val baseZoneId: StateFlow<String?> = _baseZoneId.asStateFlow()
+
+    /** Sets (or clears, with null/blank) the base zone; returns false for unknown IANA zone ids. */
+    fun setBaseZoneId(zoneId: String?): Boolean {
+        val normalized = zoneId?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized != null && runCatching { ZoneId.of(normalized) }.isFailure) return false
+        _baseZoneId.value = normalized
+        repository.saveWorldBaseZoneId(normalized)
+        return true
+    }
+
     fun addCity(zoneId: String) {
         if (zoneId in _zoneIds.value) return
         if (runCatching { ZoneId.of(zoneId) }.isFailure) return

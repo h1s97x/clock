@@ -22,6 +22,17 @@ class ClockRepository(
         store.putString(KEY_WORLD_ZONES, StateCodec.encodeZoneIds(ids))
     }
 
+    /** Optional user-selected base zone for the world clock; null means follow the system default. */
+    fun loadWorldBaseZoneId(): String? {
+        val raw = store.getString(KEY_WORLD_BASE_ZONE)?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        return runCatching { ZoneId.of(raw).id }.getOrNull()
+    }
+
+    fun saveWorldBaseZoneId(zoneId: String?) {
+        store.putString(KEY_WORLD_BASE_ZONE, zoneId?.trim().orEmpty())
+    }
+
     fun loadStopwatch(): StopwatchState =
         StateCodec.decodeStopwatch(store.getString(KEY_STOPWATCH))
 
@@ -62,6 +73,7 @@ class ClockRepository(
 
     companion object {
         const val KEY_WORLD_ZONES = "world_zone_ids"
+        const val KEY_WORLD_BASE_ZONE = "world_base_zone"
         const val KEY_STOPWATCH = "stopwatch_state"
         const val KEY_TIMERS = "countdown_timers"
         const val KEY_ALARMS = "alarms"

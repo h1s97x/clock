@@ -74,6 +74,7 @@ import com.zenkit.clock.ui.EmptyState
 import com.zenkit.clock.ui.NavIconType
 import com.zenkit.clock.ui.NavTabIcon
 import com.zenkit.clock.ui.ScreenTitle
+import com.zenkit.clock.ui.SmallPillButton
 import com.zenkit.clock.ui.TabularNumbers
 import com.zenkit.clock.ui.TagPill
 import com.zenkit.clock.ui.ZenCard
@@ -85,6 +86,7 @@ import com.zenkit.clock.ui.rememberClockHaptics
 import com.zenkit.clock.ui.rememberFrameClockState
 import com.zenkit.clock.ui.rememberPressedScale
 import com.zenkit.clock.ui.rememberWallClockMillis
+import com.zenkit.clock.ui.zoneOffsetLabel
 import com.zenkit.clock.ui.theme.ClockDesign
 import com.zenkit.clock.ui.theme.ClockLargeShape
 import com.zenkit.clock.ui.theme.ClockSmallShape
@@ -97,12 +99,15 @@ import kotlin.math.sin
 @Composable
 fun WorldClockScreen(viewModel: WorldClockViewModel) {
     val zoneIds by viewModel.zoneIds.collectAsState()
+    val baseZoneId by viewModel.baseZoneId.collectAsState()
     // Cards only show HH:mm and a day label, so one update per second (aligned to the boundary) is enough.
     val now = rememberWallClockMillis(1_000L)
-    val localZone = remember { ZoneId.systemDefault() }
-    val localZoneId = localZone.id
-    val localDate = remember(now) { Instant.ofEpochMilli(now).atZone(localZone).toLocalDate() }
+    val systemZoneId = remember { ZoneId.systemDefault().id }
+    val activeZoneId = baseZoneId ?: systemZoneId
+    val activeZone = remember(activeZoneId) { ZoneId.of(activeZoneId) }
+    val localDate = remember(now, activeZoneId) { Instant.ofEpochMilli(now).atZone(activeZone).toLocalDate() }
     var showAdd by rememberSaveable { mutableStateOf(false) }
+    var showZonePicker by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -117,13 +122,19 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
                 )
             }
             item(key = "dial") {
-                DialCard(localZoneId = localZoneId, localDate = localDate, nowMillis = now)
+                DialCard(
+                    zoneId = activeZoneId,
+                    isSystemZone = baseZoneId == null,
+                    localDate = localDate,
+                    nowMillis = now,
+                    onChooseZone = { showZonePicker = true },
+                )
             }
             itemsIndexed(zoneIds, key = { _, zoneId -> zoneId }) { index, zoneId ->
                 CityCard(
                     zoneId = zoneId,
                     nowMillis = now,
-                    localZoneId = localZoneId,
+                    localZoneId = activeZoneId,
                     canMoveUp = index > 0,
                     canMoveDown = index < zoneIds.lastIndex,
                     onRemove = { viewModel.removeCity(zoneId) },
@@ -164,7 +175,7 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
     if (showAdd) {
         AddCityDialog(
             existing = zoneIds.toSet(),
-            localZoneId = localZoneId,
+            localZoneId = activeZoneId,
             onAdd = { zoneId ->
                 viewModel.addCity(zoneId)
                 showAdd = false
@@ -172,15 +183,39 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
             onDismiss = { showAdd = false },
         )
     }
+
+    if (showZonePicker) {
+        BaseZoneDialog(
+            systemZoneId = systemZoneId,
+            selectedZoneId = baseZoneId,
+            onSelect = { zoneId ->
+                viewModel.setBaseZoneId(zoneId)
+                showZonePicker = false
+            },
+            onDismiss = { showZonePicker = false },
+        )
+    }
 }
 
 @Composable
-private fun DialCard(localZoneId: String, localDate: LocalDate, nowMillis: Long) {
-    val title = TimeFormat.zoneDisplayTitle(localZoneId)
-    val time = TimeFormat.formatHourMinute(nowMillis, localZoneId)
+private fun DialCard(
+    zoneId: String,
+    isSystemZone: Boolean,
+    localDate: LocalDate,
+    nowMillis: Long,
+    onChooseZone: () -> Unit,
+) {
+    val title = TimeFormat.zoneDisplayTitle(zoneId)
+    val time = TimeFormat.formatHourMinute(nowMillis, zoneId)
     val date = "${TimeFormat.formatShortDate(localDate)} ${TimeFormat.weekdayShort(localDate.dayOfWeek)}"
     // The painted dial itself carries no text for screen readers, so the caption also speaks the time.
     val spoken = "$title $time，$date"
+    val zoneHint = if (isSystemZone) {
+        stringResource(R.string.world_base_zone_system)
+    } else {
+        stringResource(R.string.world_base_zone_custom)
+    }
+    val zoneButtonText = "${stringResource(R.string.world_base_zone_button, title)}（$zoneHint）"
     ZenCard {
         Column(
             modifier = Modifier
@@ -188,7 +223,7 @@ private fun DialCard(localZoneId: String, localDate: LocalDate, nowMillis: Long)
                 .padding(vertical = 22.dp, horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AnalogClock(modifier = Modifier.size(262.dp))
+            AnalogClock(zoneId = zoneId, modifier = Modifier.size(262.dp))
             Spacer(Modifier.height(16.dp))
             Text(
                 text = "$title | $date",
@@ -197,6 +232,11 @@ private fun DialCard(localZoneId: String, localDate: LocalDate, nowMillis: Long)
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(14.dp))
+            SmallPillButton(
+                text = zoneButtonText,
+                onClick = onChooseZone,
             )
         }
     }
@@ -207,10 +247,10 @@ private fun DialCard(localZoneId: String, localDate: LocalDate, nowMillis: Long)
  * The frame ticker is read inside the draw lambda so the clock never recomposes while ticking.
  */
 @Composable
-fun AnalogClock(modifier: Modifier = Modifier) {
+fun AnalogClock(zoneId: String, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val palette = ClockDesign.palette
-    val zone = remember { ZoneId.systemDefault() }
+    val zone = remember(zoneId) { ZoneId.of(zoneId) }
     val nowState = rememberFrameClockState()
     val tickColor = colors.onSurface
     val secondColor = colors.primary
@@ -651,6 +691,154 @@ private fun AddCityDialog(
             }
         },
     )
+}
+
+@Composable
+private fun BaseZoneDialog(
+    systemZoneId: String,
+    selectedZoneId: String?,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val palette = ClockDesign.palette
+    var query by remember { mutableStateOf("") }
+    val nowMillis = remember { System.currentTimeMillis() }
+    val results = remember(query) {
+        val keyword = query.trim().lowercase()
+        CityCatalog.cities.filter { city ->
+            keyword.isEmpty() ||
+                city.name.lowercase().contains(keyword) ||
+                city.zoneId.lowercase().contains(keyword) ||
+                city.pinyin.contains(keyword)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.card,
+        shape = ClockLargeShape,
+        title = {
+            Text(
+                text = stringResource(R.string.world_base_zone_dialog_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.world_search_hint)) },
+                    singleLine = true,
+                    shape = ClockSmallShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outlineVariant,
+                        focusedContainerColor = palette.editorField,
+                        unfocusedContainerColor = palette.editorField,
+                        cursorColor = colors.primary,
+                    ),
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                ) {
+                    item(key = "system") {
+                        ZoneOptionRow(
+                            title = stringResource(
+                                R.string.world_base_zone_system_option,
+                                TimeFormat.zoneDisplayTitle(systemZoneId),
+                            ),
+                            subtitle = stringResource(R.string.world_base_zone_system_desc),
+                            time = TimeFormat.formatHourMinute(nowMillis, systemZoneId),
+                            selected = selectedZoneId == null,
+                            onClick = { onSelect(null) },
+                        )
+                    }
+                    items(results, key = { it.zoneId }) { city ->
+                        ZoneOptionRow(
+                            title = city.name,
+                            subtitle = stringResource(
+                                R.string.world_base_zone_city_desc,
+                                TimeFormat.zoneDisplayTitle(city.zoneId),
+                                zoneOffsetLabel(city.zoneId),
+                            ),
+                            time = TimeFormat.formatHourMinute(nowMillis, city.zoneId),
+                            selected = selectedZoneId == city.zoneId,
+                            onClick = { onSelect(city.zoneId) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                interactionSource = remember { MutableInteractionSource() },
+            ) {
+                Text(text = stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ZoneOptionRow(
+    title: String,
+    subtitle: String,
+    time: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember(title) { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ClockSmallShape)
+            .clickableWithFeedback(
+                interactionSource = interaction,
+                pressedScale = 0.98f,
+                haptic = ClockHaptic.TICK,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) colors.primary else colors.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedContentColor(),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = time,
+            style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
+            color = mutedContentColor(),
+        )
+        if (selected) {
+            Spacer(Modifier.width(10.dp))
+            ActionIcon(
+                type = ActionIconType.CHECK,
+                modifier = Modifier.size(18.dp),
+                tint = colors.primary,
+            )
+        }
+    }
 }
 
 @Composable

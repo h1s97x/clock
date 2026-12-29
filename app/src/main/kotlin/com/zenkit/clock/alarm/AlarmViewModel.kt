@@ -166,6 +166,8 @@ class AlarmViewModel(
             _alarms.value.map { if (it.id == saved.id) saved else it }
         }
         update(updated)
+        // A pending snooze keeps a snapshot of the old ring settings; editing the alarm drops it.
+        if (!isNew) scheduler.cancelSnooze(saved.id)
         applySchedule(saved)
         return saved
     }

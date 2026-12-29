@@ -231,6 +231,24 @@ class AlarmViewModelTest {
     }
 
     @Test
+    fun `updating an existing alarm cancels any pending snooze snapshot`() {
+        val f = fixture()
+        val viewModel = f.viewModel()
+        val created = viewModel.saveAlarm(Alarm(hour = 10, minute = 0))
+        f.scheduler.snoozeCancelled.clear()
+
+        // Editing a snoozed alarm drops the stale snapshot before rescheduling.
+        viewModel.saveAlarm(created.copy(hour = 10, minute = 45, label = "改时间"))
+        assertEquals(listOf(created.id), f.scheduler.snoozeCancelled)
+        assertEquals(1, viewModel.alarms.value.size)
+
+        // Saving a brand new alarm must not cancel snoozes of unrelated alarms.
+        f.scheduler.snoozeCancelled.clear()
+        viewModel.saveAlarm(Alarm(hour = 11, minute = 0))
+        assertTrue(f.scheduler.snoozeCancelled.isEmpty())
+    }
+
+    @Test
     fun `stored max long id does not overflow new alarm ids`() {
         val store = InMemoryKeyValueStore()
         ClockRepository(store).saveAlarms(

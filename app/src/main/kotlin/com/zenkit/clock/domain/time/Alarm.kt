@@ -46,6 +46,10 @@ data class Alarm(
     val enabled: Boolean = true,
     /** Statutory holiday aware: skip holidays, ring on adjusted makeup workdays. */
     val skipHolidays: Boolean = false,
+    /** Shift schedule rule; the default keeps the legacy [repeatDays] weekday mask. */
+    val rule: ScheduleRule = ScheduleRule(),
+    /** One-off skip: the epoch day of the next occurrence to ignore once (null when none). */
+    val skipNextEpochDay: Long? = null,
     val ringtone: AlarmRingtone = AlarmRingtone.MORNING,
     val vibrate: VibrateMode = VibrateMode.DEFAULT,
     val snoozeEnabled: Boolean = true,
@@ -74,19 +78,49 @@ object Alarms {
         label = alarm.label.trim(),
         snoozeIntervalMinutes = alarm.snoozeIntervalMinutes.coerceIn(MIN_SNOOZE_MINUTES, MAX_SNOOZE_MINUTES),
         snoozeMaxCount = alarm.snoozeMaxCount.coerceIn(MIN_SNOOZE_COUNT, MAX_SNOOZE_COUNT),
+        rule = alarm.rule.normalized(),
     )
+
+    /** One-shot alarms are legacy weekly rules without repeat days; anything using a shift rule repeats. */
+    fun isRepeating(alarm: Alarm): Boolean =
+        alarm.rule.pattern != SchedulePattern.WEEKLY || alarm.repeatDays.isNotEmpty()
 
     /**
      * Whether the alarm rings on [date].
-     * One-shot alarms always match (the next trigger is simply today or tomorrow).
-     * With [Alarm.skipHolidays] enabled:
-     *  - statutory holidays never ring;
-     *  - adjusted makeup workdays ring for workday-style alarms (Mon–Fri, or any alarm that already includes that day).
+     * Order of precedence: the one-off skipped date, explicit rule override, then pattern match
+     * with optional statutory-holiday awareness.
+     * Legacy weekly rules keep their exact historical semantics (one-shot alarms ignore holidays;
+     * only Mon–Fri workday alarms gain adjusted makeup workdays). Alternating-week and cycle
+     * rules treat makeup workdays as ring days when holiday skipping is on.
      */
     fun ringsOnDate(
         alarm: Alarm,
         date: LocalDate,
         calendar: HolidayCalendar = HolidayCalendar.EMPTY,
+    ): Boolean {
+        if (alarm.skipNextEpochDay == date.toEpochDay()) return false
+        alarm.rule.overrides[date]?.let { return it }
+        return when (alarm.rule.pattern) {
+            SchedulePattern.WEEKLY -> ringsOnWeeklyDate(alarm, date, calendar)
+            SchedulePattern.ALTERNATING_WEEK, SchedulePattern.CYCLE -> {
+                val matches = alarm.rule.matchesDate(date)
+                if (!alarm.skipHolidays) {
+                    matches
+                } else if (calendar.isHoliday(date)) {
+                    false
+                } else if (calendar.isMakeupWorkday(date)) {
+                    true
+                } else {
+                    matches
+                }
+            }
+        }
+    }
+
+    private fun ringsOnWeeklyDate(
+        alarm: Alarm,
+        date: LocalDate,
+        calendar: HolidayCalendar,
     ): Boolean {
         if (alarm.repeatDays.isEmpty()) return true
         val weekdayMatch = date.dayOfWeek in alarm.repeatDays
@@ -98,6 +132,39 @@ object Alarms {
         return weekdayMatch
     }
 
+    private fun triggerAtMillis(alarm: Alarm, date: LocalDate, zoneId: ZoneId): Long =
+        date.atTime(alarm.hour.coerceIn(0, 23), alarm.minute.coerceIn(0, 59))
+            .atZone(zoneId)
+            .toInstant()
+            .toEpochMilli()
+
+    /**
+     * Up to [limit] trigger instants strictly after [nowMillis], in chronological order.
+     * One-shot alarms yield at most their single next occurrence.
+     */
+    fun upcomingTriggers(
+        alarm: Alarm,
+        nowMillis: Long,
+        limit: Int = 3,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        calendar: HolidayCalendar = HolidayCalendar.EMPTY,
+    ): List<Long> {
+        if (!alarm.enabled || limit <= 0) return emptyList()
+        val maxResults = if (isRepeating(alarm)) limit else 1
+        val now = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
+        val results = ArrayList<Long>(maxResults)
+        for (dayOffset in 0L..366L) {
+            val date = now.toLocalDate().plusDays(dayOffset)
+            if (!ringsOnDate(alarm, date, calendar)) continue
+            val candidateMillis = triggerAtMillis(alarm, date, zoneId)
+            if (candidateMillis > nowMillis) {
+                results += candidateMillis
+                if (results.size >= maxResults) break
+            }
+        }
+        return results
+    }
+
     /**
      * Next trigger strictly after [nowMillis], or null when the alarm is disabled.
      * Repeating alarms search the next matching day (up to a full yearly cycle to cover long holiday stretches).
@@ -107,23 +174,9 @@ object Alarms {
         nowMillis: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
         calendar: HolidayCalendar = HolidayCalendar.EMPTY,
-    ): Long? {
-        if (!alarm.enabled) return null
-        val now = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
-        for (dayOffset in 0L..366L) {
-            val date = now.toLocalDate().plusDays(dayOffset)
-            if (!ringsOnDate(alarm, date, calendar)) continue
-            val candidateMillis = date
-                .atTime(alarm.hour.coerceIn(0, 23), alarm.minute.coerceIn(0, 59))
-                .atZone(zoneId)
-                .toInstant()
-                .toEpochMilli()
-            if (candidateMillis > nowMillis) return candidateMillis
-        }
-        return null
-    }
+    ): Long? = upcomingTriggers(alarm, nowMillis, 1, zoneId, calendar).firstOrNull()
 
     /** One-shot alarms disable themselves after ringing; repeating alarms stay enabled. */
     fun afterFired(alarm: Alarm): Alarm =
-        if (alarm.repeatDays.isEmpty()) alarm.copy(enabled = false) else alarm
+        if (isRepeating(alarm)) alarm.copy(skipNextEpochDay = null) else alarm.copy(enabled = false, skipNextEpochDay = null)
 }

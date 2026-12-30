@@ -6,6 +6,7 @@ import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.CountdownState
 import com.zenkit.clock.domain.time.CountdownTimer
 import com.zenkit.clock.domain.time.DismissMode
+import com.zenkit.clock.domain.time.ScheduleRule
 import com.zenkit.clock.domain.time.StopwatchState
 import com.zenkit.clock.domain.time.TimerPreset
 import com.zenkit.clock.domain.time.VibrateMode
@@ -22,6 +23,7 @@ object StateCodec {
     private const val VERSION = "1"
     private const val TIMER_VERSION = "2"
     private const val ALARM_VERSION = "2"
+    private const val ALARM_VERSION_V3 = "3"
     private const val PRESET_VERSION = "1"
     private const val SETTINGS_VERSION = "1"
 
@@ -152,13 +154,14 @@ object StateCodec {
     }
 
     /**
-     * v2 alarm line:
-     * `2|id|hour|minute|label|mask|enabled|skipHolidays|ringtone|vibrate|snoozeEnabled|snoozeInterval|snoozeCount`
-     * v1 (MVP) lines (`1|id|hour|minute|label|mask|enabled`) are still accepted with default v2 extras.
+     * v3 alarm line (trailing rule and one-off skip are optional when decoding):
+     * `3|id|hour|minute|label|mask|enabled|skipHolidays|ringtone|vibrate|snoozeEnabled|snoozeInterval|snoozeCount|rule|skipNextEpochDay`
+     * v2 lines (`2|...` without rule) and v1 MVP lines (`1|id|hour|minute|label|mask|enabled`) are
+     * still accepted; missing rule fields fall back to the legacy weekly rule.
      */
     fun encodeAlarms(alarms: List<Alarm>): String = alarms.joinToString(LIST_SEP) { alarm ->
         listOf(
-            ALARM_VERSION,
+            ALARM_VERSION_V3,
             alarm.id.toString(),
             alarm.hour.coerceIn(0, 23).toString(),
             alarm.minute.coerceIn(0, 59).toString(),
@@ -171,6 +174,8 @@ object StateCodec {
             if (alarm.snoozeEnabled) "1" else "0",
             alarm.snoozeIntervalMinutes.coerceIn(1, 30).toString(),
             alarm.snoozeMaxCount.coerceIn(1, 10).toString(),
+            alarm.rule.normalized().encode(),
+            alarm.skipNextEpochDay?.toString().orEmpty(),
         ).joinToString(FIELD_SEP)
     }
 
@@ -181,16 +186,21 @@ object StateCodec {
             runCatching {
                 val fields = line.split(FIELD_SEP)
                 val version = fields.firstOrNull()
-                if (fields.size < 7 || (version != VERSION && version != ALARM_VERSION)) {
-                    return@mapNotNull null
-                }
+                val supported = version == VERSION || version == ALARM_VERSION || version == ALARM_VERSION_V3
+                if (fields.size < 7 || !supported) return@mapNotNull null
                 val id = fields[1].toLongOrNull() ?: return@mapNotNull null
                 val hour = fields[2].toIntOrNull()?.coerceIn(0, 23) ?: return@mapNotNull null
                 val minute = fields[3].toIntOrNull()?.coerceIn(0, 59) ?: return@mapNotNull null
                 val label = unescape(fields[4])
                 val mask = fields[5].toIntOrNull() ?: 0
                 val enabled = fields[6] == "1"
-                if (version == ALARM_VERSION && fields.size >= 13) {
+                if (version == ALARM_VERSION_V3 && fields.size < 14) return@mapNotNull null
+                if (version != VERSION && fields.size >= 13) {
+                    val rule = if (version == ALARM_VERSION_V3 && fields.size >= 14) {
+                        ScheduleRule.decode(fields[13])
+                    } else {
+                        ScheduleRule()
+                    }
                     Alarm(
                         id = id,
                         hour = hour,
@@ -204,6 +214,8 @@ object StateCodec {
                         snoozeEnabled = fields[10] == "1",
                         snoozeIntervalMinutes = fields[11].toIntOrNull()?.coerceIn(1, 30) ?: 5,
                         snoozeMaxCount = fields[12].toIntOrNull()?.coerceIn(1, 10) ?: 3,
+                        rule = rule,
+                        skipNextEpochDay = fields.getOrNull(14)?.toLongOrNull(),
                     )
                 } else {
                     Alarm(

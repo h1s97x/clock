@@ -96,6 +96,8 @@ import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.HolidayDataInfo
+import com.zenkit.clock.domain.time.SchedulePattern
+import com.zenkit.clock.domain.time.ScheduleRule
 import com.zenkit.clock.domain.time.TimeFormat
 import com.zenkit.clock.domain.time.VibrateMode
 import com.zenkit.clock.navigation.LocalClockNavHidden
@@ -132,11 +134,20 @@ import com.zenkit.clock.ui.theme.ClockPillShape
 import com.zenkit.clock.ui.theme.ClockSmallShape
 import com.zenkit.clock.widget.ClockWidgetProvider
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 
-private enum class RepeatMode { ONCE, WORKDAYS, EVERYDAY, CUSTOM }
+private enum class RepeatMode { ONCE, WORKDAYS, EVERYDAY, CUSTOM, ALTERNATING_WEEK, SHIFT_CYCLE }
 
-private enum class AlarmDialog { RINGTONE, VIBRATE, SNOOZE_INTERVAL, SNOOZE_COUNT }
+private enum class AlarmDialog {
+    RINGTONE,
+    VIBRATE,
+    SNOOZE_INTERVAL,
+    SNOOZE_COUNT,
+    ALTERNATING_START,
+    SHIFT_CYCLE,
+}
 
 private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, HOLIDAYS, PERMISSIONS, ABOUT, PRIVACY }
 
@@ -149,6 +160,9 @@ private sealed interface AlarmPage {
 
 private const val SNOOZE_INTERVAL_OPTIONS = "5,10,15,30"
 private const val SNOOZE_COUNT_OPTIONS = "1,2,3,5"
+
+/** Preset (cycleLengthDays, cycleWorkDays) pairs: 做二休二, 做三休一, 做三休二, 做四休二. */
+private val SHIFT_CYCLE_OPTIONS = listOf(4 to 2, 4 to 3, 5 to 3, 6 to 4)
 
 @Composable
 fun AlarmScreen(viewModel: AlarmViewModel) {
@@ -547,8 +561,8 @@ private fun AlarmCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 val summary = buildString {
-                    append(repeatDaysSummary(alarm.repeatDays))
-                    if (alarm.skipHolidays && alarm.repeatDays.isNotEmpty()) {
+                    append(alarmScheduleSummary(alarm))
+                    if (alarm.skipHolidays && Alarms.isRepeating(alarm)) {
                         append(" · ")
                         append(stringResource(R.string.alarm_skip_holidays_tag))
                     }
@@ -623,6 +637,8 @@ private fun AlarmEditPage(
     var label by rememberSaveable { mutableStateOf(initial.label) }
     val initialMode = remember {
         when {
+            initial.rule.pattern == SchedulePattern.ALTERNATING_WEEK -> RepeatMode.ALTERNATING_WEEK
+            initial.rule.pattern == SchedulePattern.CYCLE -> RepeatMode.SHIFT_CYCLE
             initial.repeatDays.isEmpty() -> RepeatMode.ONCE
             initial.repeatDays == Alarms.WORKDAYS -> RepeatMode.WORKDAYS
             initial.repeatDays.size == 7 -> RepeatMode.EVERYDAY
@@ -633,6 +649,35 @@ private fun AlarmEditPage(
     var customMask by rememberSaveable {
         val days = if (initialMode == RepeatMode.CUSTOM) initial.repeatDays else DayOfWeek.entries.toSet()
         mutableIntStateOf(days.toMask())
+    }
+    val today = remember { LocalDate.now() }
+    val currentWeekMonday = remember(today) {
+        today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    }
+    var alternatingBigFirst by rememberSaveable {
+        mutableStateOf(
+            if (initialMode == RepeatMode.ALTERNATING_WEEK) initial.rule.weekADays.size >= 6 else true,
+        )
+    }
+    var alternatingAnchorEpochDay by rememberSaveable {
+        mutableStateOf(
+            if (initialMode == RepeatMode.ALTERNATING_WEEK) {
+                initial.rule.anchorMondayEpochDay
+            } else {
+                currentWeekMonday.toEpochDay()
+            },
+        )
+    }
+    var cycleLengthDays by rememberSaveable {
+        mutableIntStateOf(if (initialMode == RepeatMode.SHIFT_CYCLE) initial.rule.cycleLengthDays else 4)
+    }
+    var cycleWorkDays by rememberSaveable {
+        mutableIntStateOf(if (initialMode == RepeatMode.SHIFT_CYCLE) initial.rule.cycleWorkDays else 2)
+    }
+    var cycleAnchorEpochDay by rememberSaveable {
+        mutableStateOf(
+            if (initialMode == RepeatMode.SHIFT_CYCLE) initial.rule.anchorEpochDay else today.toEpochDay(),
+        )
     }
     var skipHolidays by rememberSaveable { mutableStateOf(initial.skipHolidays) }
     var ringtone by rememberSaveable { mutableStateOf(initial.ringtone) }
@@ -665,19 +710,61 @@ private fun AlarmEditPage(
         RepeatMode.WORKDAYS -> Alarms.WORKDAYS
         RepeatMode.EVERYDAY -> DayOfWeek.entries.toSet()
         RepeatMode.CUSTOM -> customDays
+        RepeatMode.ALTERNATING_WEEK, RepeatMode.SHIFT_CYCLE -> emptySet()
+    }
+    val effectiveRule = remember(
+        mode,
+        alternatingBigFirst,
+        alternatingAnchorEpochDay,
+        cycleLengthDays,
+        cycleWorkDays,
+        cycleAnchorEpochDay,
+    ) {
+        val overrides = initial.rule.overrides
+        when (mode) {
+            RepeatMode.ALTERNATING_WEEK -> {
+                val bigWeek = Alarms.WORKDAYS + DayOfWeek.SATURDAY
+                ScheduleRule(
+                    pattern = SchedulePattern.ALTERNATING_WEEK,
+                    anchorEpochDay = alternatingAnchorEpochDay,
+                    weekADays = if (alternatingBigFirst) bigWeek else Alarms.WORKDAYS,
+                    weekBDays = if (alternatingBigFirst) Alarms.WORKDAYS else bigWeek,
+                    overrides = overrides,
+                )
+            }
+            RepeatMode.SHIFT_CYCLE -> ScheduleRule(
+                pattern = SchedulePattern.CYCLE,
+                anchorEpochDay = cycleAnchorEpochDay,
+                cycleLengthDays = cycleLengthDays,
+                cycleWorkDays = cycleWorkDays,
+                overrides = overrides,
+            )
+            else -> ScheduleRule(overrides = overrides)
+        }.normalized()
     }
 
     val now = rememberWallClockMillis(1_000L)
-    val previewNext = remember(now, hour, minute, effectiveDays, skipHolidays, mode) {
+    val previewAlarm = Alarm(
+        hour = hour,
+        minute = minute,
+        repeatDays = effectiveDays,
+        enabled = true,
+        skipHolidays = mode != RepeatMode.ONCE && skipHolidays,
+        rule = effectiveRule,
+    )
+    val previewNext = remember(now, previewAlarm) {
         Alarms.nextTriggerMillis(
-            Alarm(
-                hour = hour,
-                minute = minute,
-                repeatDays = effectiveDays,
-                enabled = true,
-                skipHolidays = mode != RepeatMode.ONCE && skipHolidays,
-            ),
+            previewAlarm,
             now,
+            ZoneId.systemDefault(),
+            ChinaHolidays.calendar,
+        )
+    }
+    val previewUpcoming = remember(now, previewAlarm) {
+        Alarms.upcomingTriggers(
+            previewAlarm,
+            now,
+            3,
             ZoneId.systemDefault(),
             ChinaHolidays.calendar,
         )
@@ -779,6 +866,30 @@ private fun AlarmEditPage(
                             color = mutedContentColor(),
                         )
                     }
+                    if (previewUpcoming.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(R.string.alarm_preview_upcoming_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = mutedContentColor(),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        previewUpcoming.forEach { triggerAt ->
+                            val date = java.time.Instant.ofEpochMilli(triggerAt)
+                                .atZone(ZoneId.systemDefault())
+                                .toLocalDate()
+                            Text(
+                                text = stringResource(
+                                    R.string.alarm_preview_item,
+                                    TimeFormat.formatShortDate(date),
+                                    TimeFormat.weekdayShort(date.dayOfWeek),
+                                    TimeFormat.formatTime(hour, minute),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.primary.copy(alpha = 0.86f),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -819,6 +930,26 @@ private fun AlarmEditPage(
                                 text = stringResource(R.string.alarm_repeat_custom),
                                 selected = mode == RepeatMode.CUSTOM,
                                 onClick = { mode = RepeatMode.CUSTOM },
+                            )
+                            RepeatChip(
+                                text = stringResource(R.string.alarm_repeat_alternating_week),
+                                selected = mode == RepeatMode.ALTERNATING_WEEK,
+                                onClick = {
+                                    if (mode != RepeatMode.ALTERNATING_WEEK) {
+                                        alternatingAnchorEpochDay = currentWeekMonday.toEpochDay()
+                                    }
+                                    mode = RepeatMode.ALTERNATING_WEEK
+                                },
+                            )
+                            RepeatChip(
+                                text = stringResource(R.string.alarm_repeat_shift_cycle),
+                                selected = mode == RepeatMode.SHIFT_CYCLE,
+                                onClick = {
+                                    if (mode != RepeatMode.SHIFT_CYCLE) {
+                                        cycleAnchorEpochDay = today.toEpochDay()
+                                    }
+                                    mode = RepeatMode.SHIFT_CYCLE
+                                },
                             )
                         }
 
@@ -878,12 +1009,37 @@ private fun AlarmEditPage(
                         }
 
                         Spacer(Modifier.height(12.dp))
-                        val baseSummary = when {
-                            effectiveDays.isEmpty() && mode == RepeatMode.CUSTOM -> stringResource(R.string.alarm_repeat_none_selected)
-                            effectiveDays.isEmpty() -> stringResource(R.string.alarm_repeat_once)
-                            else -> repeatDaysSummary(effectiveDays)
+                        val baseSummary = when (mode) {
+                            RepeatMode.ONCE -> stringResource(R.string.alarm_repeat_once)
+                            RepeatMode.ALTERNATING_WEEK -> stringResource(
+                                R.string.alarm_alternating_anchor_value,
+                                TimeFormat.formatShortDate(LocalDate.ofEpochDay(alternatingAnchorEpochDay)),
+                                stringResource(
+                                    if (alternatingBigFirst) {
+                                        R.string.alarm_alternating_big
+                                    } else {
+                                        R.string.alarm_alternating_small
+                                    },
+                                ),
+                            )
+                            RepeatMode.SHIFT_CYCLE -> stringResource(
+                                R.string.alarm_shift_cycle_anchor_value,
+                                TimeFormat.formatShortDate(LocalDate.ofEpochDay(cycleAnchorEpochDay)),
+                                stringResource(
+                                    R.string.alarm_shift_cycle_option,
+                                    cycleWorkDays,
+                                    (cycleLengthDays - cycleWorkDays).coerceAtLeast(0),
+                                ),
+                            )
+                            RepeatMode.CUSTOM -> if (effectiveDays.isEmpty()) {
+                                stringResource(R.string.alarm_repeat_none_selected)
+                            } else {
+                                repeatDaysSummary(effectiveDays)
+                            }
+                            RepeatMode.WORKDAYS, RepeatMode.EVERYDAY -> repeatDaysSummary(effectiveDays)
                         }
-                        val summary = if (effectiveDays.isNotEmpty() && mode != RepeatMode.ONCE && skipHolidays) {
+                        val repeats = mode != RepeatMode.ONCE && (mode != RepeatMode.CUSTOM || effectiveDays.isNotEmpty())
+                        val summary = if (repeats && skipHolidays) {
                             baseSummary + " · " + stringResource(R.string.alarm_skip_holidays_tag)
                         } else {
                             baseSummary
@@ -897,6 +1053,54 @@ private fun AlarmEditPage(
                                 text = text,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = mutedContentColor(),
+                            )
+                        }
+                    }
+
+                    AnimatedExpand(visible = mode == RepeatMode.ALTERNATING_WEEK) {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.alarm_alternating_desc),
+                                modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 2.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedContentColor(),
+                            )
+                            SettingsRow(
+                                title = stringResource(R.string.alarm_alternating_start_title),
+                                value = stringResource(
+                                    if (alternatingBigFirst) {
+                                        R.string.alarm_alternating_big
+                                    } else {
+                                        R.string.alarm_alternating_small
+                                    },
+                                ),
+                                onClick = { dialog = AlarmDialog.ALTERNATING_START },
+                            )
+                        }
+                    }
+
+                    AnimatedExpand(visible = mode == RepeatMode.SHIFT_CYCLE) {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.alarm_shift_cycle_desc),
+                                modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 2.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedContentColor(),
+                            )
+                            SettingsRow(
+                                title = stringResource(R.string.alarm_shift_cycle_title),
+                                value = stringResource(
+                                    R.string.alarm_shift_cycle_option,
+                                    cycleWorkDays,
+                                    (cycleLengthDays - cycleWorkDays).coerceAtLeast(0),
+                                ),
+                                onClick = { dialog = AlarmDialog.SHIFT_CYCLE },
+                            )
+                            SettingsRow(
+                                title = stringResource(R.string.alarm_shift_cycle_anchor),
+                                subtitle = stringResource(R.string.alarm_shift_cycle_restart_today),
+                                value = TimeFormat.formatShortDate(LocalDate.ofEpochDay(cycleAnchorEpochDay)),
+                                onClick = { cycleAnchorEpochDay = today.toEpochDay() },
                             )
                         }
                     }
@@ -999,6 +1203,8 @@ private fun AlarmEditPage(
                             repeatDays = effectiveDays,
                             enabled = if (isNew) true else initial.enabled,
                             skipHolidays = mode != RepeatMode.ONCE && skipHolidays,
+                            rule = effectiveRule,
+                            skipNextEpochDay = null,
                             ringtone = ringtone,
                             vibrate = vibrate,
                             snoozeEnabled = snoozeEnabled,
@@ -1107,6 +1313,49 @@ private fun AlarmEditPage(
                 },
                 onSelect = { index ->
                     snoozeCount = options[index]
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+        }
+
+        AlarmDialog.ALTERNATING_START -> ChoiceDialog(
+            title = stringResource(R.string.alarm_alternating_start_dialog_title),
+            options = listOf(
+                ChoiceOption(
+                    label = stringResource(R.string.alarm_alternating_big),
+                    selected = alternatingBigFirst,
+                ),
+                ChoiceOption(
+                    label = stringResource(R.string.alarm_alternating_small),
+                    selected = !alternatingBigFirst,
+                ),
+            ),
+            onSelect = { index ->
+                alternatingBigFirst = index == 0
+                alternatingAnchorEpochDay = currentWeekMonday.toEpochDay()
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
+        AlarmDialog.SHIFT_CYCLE -> {
+            val options = SHIFT_CYCLE_OPTIONS
+            ChoiceDialog(
+                title = stringResource(R.string.alarm_shift_cycle_dialog_title),
+                options = options.map { (length, work) ->
+                    ChoiceOption(
+                        label = stringResource(R.string.alarm_shift_cycle_option, work, length - work),
+                        selected = length == cycleLengthDays && work == cycleWorkDays,
+                    )
+                },
+                onSelect = { index ->
+                    val (length, work) = options[index]
+                    if (length != cycleLengthDays || work != cycleWorkDays) {
+                        cycleLengthDays = length
+                        cycleWorkDays = work
+                        cycleAnchorEpochDay = today.toEpochDay()
+                    }
                     dialog = null
                 },
                 onDismiss = { dialog = null },

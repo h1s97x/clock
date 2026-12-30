@@ -211,6 +211,7 @@
     <string name="alarm_wake_mission_math_medium">数学题 · 中等</string>
     <string name="alarm_wake_mission_math_hard">数学题 · 困难</string>
     <string name="alarm_wake_mission_typing">打字确认</string>
+    <string name="alarm_wake_mission_memory">记忆数字</string>
     <string name="alarm_snooze_interval_dialog_title">稍后提醒间隔</string>
     <string name="alarm_snooze_count_dialog_title">稍后提醒次数</string>
     <string name="alarm_snooze_minutes_option">%1$d 分钟</string>
@@ -234,6 +235,10 @@
     <string name="alarm_ring_mission_submit">验证并关闭</string>
     <string name="alarm_ring_mission_cancel">取消</string>
     <string name="alarm_ring_mission_wrong">答案不对，再试一次</string>
+    <string name="alarm_ring_mission_memory_reveal_title">记住这串数字</string>
+    <string name="alarm_ring_mission_memory_reveal_hint">%1$d 秒后隐藏，请记住</string>
+    <string name="alarm_ring_mission_memory_prompt">请输入刚才看到的数字</string>
+    <string name="alarm_ring_mission_memory_placeholder">输入数字</string>
     <string name="alarm_skip_next">跳过下一次</string>
     <string name="alarm_skip_next_done">已跳过 %1$s</string>
     <string name="alarm_skip_next_undo">撤销</string>

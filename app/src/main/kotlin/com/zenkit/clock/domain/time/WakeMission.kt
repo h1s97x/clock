@@ -9,6 +9,9 @@ enum class WakeMissionType(val key: String) {
     MATH_MEDIUM("math_medium"),
     MATH_HARD("math_hard"),
     TYPING("typing"),
+
+    /** Digits shown briefly, then hidden; the user must type them from memory. */
+    MEMORY("memory"),
     ;
 
     companion object {
@@ -40,13 +43,18 @@ object WakeMission {
         WakeMissionType.MATH_MEDIUM -> mediumMath(random)
         WakeMissionType.MATH_HARD -> hardMath(random)
         WakeMissionType.TYPING -> typing(random)
+        WakeMissionType.MEMORY -> memory(random)
     }
+
+    /** Number of digits in a memory challenge. */
+    const val MEMORY_DIGIT_COUNT = 6
 
     fun check(challenge: MissionChallenge, input: String): Boolean {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return false
         return when (challenge.type) {
             WakeMissionType.TYPING -> trimmed == challenge.answer
+            WakeMissionType.MEMORY -> trimmed.filterNot { it.isWhitespace() } == challenge.answer
             WakeMissionType.NONE -> true
             else -> trimmed.toIntOrNull() == challenge.answer.toIntOrNull()
         }
@@ -82,5 +90,13 @@ object WakeMission {
     private fun typing(random: Random): MissionChallenge {
         val phrase = TYPING_PHRASES[random.nextInt(TYPING_PHRASES.size)]
         return MissionChallenge(WakeMissionType.TYPING, phrase, phrase)
+    }
+
+    /** Six random digits displayed spaced out for a few seconds; the raw digits are the answer. */
+    private fun memory(random: Random): MissionChallenge {
+        val digits = buildString(MEMORY_DIGIT_COUNT) {
+            repeat(MEMORY_DIGIT_COUNT) { append(random.nextInt(10)) }
+        }
+        return MissionChallenge(WakeMissionType.MEMORY, digits.toCharArray().joinToString(" "), digits)
     }
 }

@@ -2070,6 +2070,7 @@ private fun wakeMissionLabel(type: WakeMissionType): String = stringResource(
         WakeMissionType.MATH_MEDIUM -> R.string.alarm_wake_mission_math_medium
         WakeMissionType.MATH_HARD -> R.string.alarm_wake_mission_math_hard
         WakeMissionType.TYPING -> R.string.alarm_wake_mission_typing
+        WakeMissionType.MEMORY -> R.string.alarm_wake_mission_memory
     },
 )
 

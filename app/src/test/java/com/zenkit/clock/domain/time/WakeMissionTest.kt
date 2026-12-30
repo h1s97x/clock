@@ -81,6 +81,23 @@ class WakeMissionTest {
     }
 
     @Test
+    fun `memory mission hides a six digit sequence and accepts the digits with or without spaces`() {
+        repeat(50) { seed ->
+            val challenge = assertNotNull(WakeMission.generate(WakeMissionType.MEMORY, Random(seed)))
+            assertEquals(WakeMissionType.MEMORY, challenge.type)
+            assertEquals(WakeMission.MEMORY_DIGIT_COUNT, challenge.answer.length)
+            assertTrue(challenge.answer.all { it.isDigit() })
+            assertEquals(challenge.answer.toCharArray().joinToString(" "), challenge.prompt)
+            assertTrue(WakeMission.check(challenge, challenge.answer))
+            assertTrue(WakeMission.check(challenge, " ${challenge.prompt} "))
+            val wrong = (challenge.answer.toInt() + 1).toString().padStart(WakeMission.MEMORY_DIGIT_COUNT, '0')
+            if (wrong != challenge.answer) assertFalse(WakeMission.check(challenge, wrong))
+            assertFalse(WakeMission.check(challenge, ""))
+            assertFalse(WakeMission.check(challenge, challenge.answer.dropLast(1)))
+        }
+    }
+
+    @Test
     fun `ring alert carries the alarm wake mission`() {
         val alarm = Alarm(
             id = 9,

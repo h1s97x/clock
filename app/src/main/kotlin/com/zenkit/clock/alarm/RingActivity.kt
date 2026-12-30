@@ -91,6 +91,7 @@ import com.zenkit.clock.ui.clockDigitsStyle
 import com.zenkit.clock.ui.mutedContentColor
 import com.zenkit.clock.ui.theme.ClockDesign
 import com.zenkit.clock.ui.theme.ClockTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -608,64 +609,108 @@ fun RingScreen(
     }
 
     if (missionChallenge != null) {
-        val typing = missionChallenge.type == WakeMissionType.TYPING
+        val typedMission = missionChallenge.type == WakeMissionType.TYPING
+        val memoryMission = missionChallenge.type == WakeMissionType.MEMORY
+        var revealSeconds by remember(missionChallenge) {
+            mutableIntStateOf(if (memoryMission) MEMORY_REVEAL_SECONDS else 0)
+        }
+        LaunchedEffect(missionChallenge) {
+            while (revealSeconds > 0) {
+                delay(1_000L)
+                revealSeconds -= 1
+            }
+        }
+        val revealing = memoryMission && revealSeconds > 0
         AlertDialog(
             onDismissRequest = onMissionCancel,
-            title = { Text(text = stringResource(R.string.alarm_ring_mission_title)) },
+            title = {
+                Text(
+                    text = stringResource(
+                        if (revealing) {
+                            R.string.alarm_ring_mission_memory_reveal_title
+                        } else {
+                            R.string.alarm_ring_mission_title
+                        },
+                    ),
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(
-                        text = stringResource(R.string.alarm_ring_mission_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = mutedContentColor(),
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = missionChallenge.prompt,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.primary,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    OutlinedTextField(
-                        value = missionInput,
-                        onValueChange = onMissionInputChange,
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        isError = missionError,
-                        placeholder = {
-                            Text(
-                                stringResource(
-                                    if (typing) {
-                                        R.string.alarm_ring_mission_typing_placeholder
-                                    } else {
-                                        R.string.alarm_ring_mission_math_placeholder
-                                    },
-                                ),
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = if (typing) KeyboardType.Text else KeyboardType.Number,
-                        ),
-                    )
-                    if (missionError) {
-                        Spacer(Modifier.height(6.dp))
+                    if (revealing) {
                         Text(
-                            text = stringResource(R.string.alarm_ring_mission_wrong),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error,
+                            text = stringResource(R.string.alarm_ring_mission_memory_reveal_hint, revealSeconds),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mutedContentColor(),
+                            textAlign = TextAlign.Center,
                         )
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = missionChallenge.prompt,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                            textAlign = TextAlign.Center,
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.alarm_ring_mission_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mutedContentColor(),
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = if (memoryMission) {
+                                stringResource(R.string.alarm_ring_mission_memory_prompt)
+                            } else {
+                                missionChallenge.prompt
+                            },
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        OutlinedTextField(
+                            value = missionInput,
+                            onValueChange = onMissionInputChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            isError = missionError,
+                            placeholder = {
+                                Text(
+                                    stringResource(
+                                        when {
+                                            typedMission -> R.string.alarm_ring_mission_typing_placeholder
+                                            memoryMission -> R.string.alarm_ring_mission_memory_placeholder
+                                            else -> R.string.alarm_ring_mission_math_placeholder
+                                        },
+                                    ),
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (typedMission) KeyboardType.Text else KeyboardType.Number,
+                            ),
+                        )
+                        if (missionError) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.alarm_ring_mission_wrong),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = onMissionSubmit) {
-                    Text(text = stringResource(R.string.alarm_ring_mission_submit))
+                if (!revealing) {
+                    TextButton(onClick = onMissionSubmit) {
+                        Text(text = stringResource(R.string.alarm_ring_mission_submit))
+                    }
                 }
             },
             dismissButton = {
@@ -676,3 +721,6 @@ fun RingScreen(
         )
     }
 }
+
+/** Seconds the digits stay visible before a memory mission starts accepting input. */
+private const val MEMORY_REVEAL_SECONDS = 6

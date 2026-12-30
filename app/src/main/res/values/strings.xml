@@ -44,6 +44,12 @@
     <string name="world_today">今天</string>
     <string name="world_tomorrow">明天</string>
     <string name="world_yesterday">昨天</string>
+    <string name="world_meeting_title">会议时段对照</string>
+    <string name="world_meeting_desc">按基准时区 0–23 点排列，深色为双方工作时段（%1$d–%2$d 点）重叠小时</string>
+    <string name="world_meeting_none">无共同工作时段</string>
+    <string name="world_meeting_overlap">共同可会议：%1$s（%2$d 小时）</string>
+    <string name="world_meeting_city_desc">%1$s，%2$s</string>
+    <string name="world_meeting_range">%1$02d:00–%2$02d:00</string>
 
     <string name="duration_hours">%1$d 小时</string>
     <string name="duration_minutes">%1$d 分钟</string>

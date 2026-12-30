@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.clock.R
+import com.zenkit.clock.domain.time.MeetingWindow
 import com.zenkit.clock.domain.time.TimeFormat
 import com.zenkit.clock.domain.time.WorldClock
 import com.zenkit.clock.ui.ActionIcon
@@ -161,6 +162,15 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
                     onChooseZone = { showZonePicker = true },
                 )
             }
+            if (zoneIds.isNotEmpty()) {
+                item(key = "meeting") {
+                    MeetingStripCard(
+                        baseZoneId = activeZoneId,
+                        cityZoneIds = zoneIds,
+                        localDate = localDate,
+                    )
+                }
+            }
             itemsIndexed(zoneIds, key = { _, zoneId -> zoneId }) { index, zoneId ->
                 CityCard(
                     zoneId = zoneId,
@@ -236,6 +246,118 @@ fun WorldClockScreen(viewModel: WorldClockViewModel) {
             },
             onDismiss = { showZonePicker = false },
         )
+    }
+}
+
+@Composable
+private fun MeetingStripCard(
+    baseZoneId: String,
+    cityZoneIds: List<String>,
+    localDate: LocalDate,
+) {
+    val colors = MaterialTheme.colorScheme
+    ZenCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.world_meeting_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+            )
+            Text(
+                text = stringResource(
+                    R.string.world_meeting_desc,
+                    MeetingWindow.START_HOUR,
+                    MeetingWindow.END_HOUR,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedContentColor(),
+            )
+            cityZoneIds.forEach { zoneId ->
+                val slots = remember(baseZoneId, zoneId, localDate) {
+                    MeetingWindow.slots(baseZoneId, zoneId, localDate)
+                }
+                val count = slots.count { it.overlapping }
+                val ranges = remember(baseZoneId, zoneId, localDate) {
+                    MeetingWindow.overlappingRanges(baseZoneId, zoneId, localDate)
+                }
+                val rangePattern = stringResource(R.string.world_meeting_range)
+                val noneText = stringResource(R.string.world_meeting_none)
+                val overlapText = if (count == 0) {
+                    noneText
+                } else {
+                    val rangesText = ranges.joinToString("、") { range ->
+                        String.format(java.util.Locale.ROOT, rangePattern, range.first, range.last + 1)
+                    }
+                    stringResource(R.string.world_meeting_overlap, rangesText, count)
+                }
+                val city = CityCatalog.displayName(zoneId)
+                val spoken = stringResource(R.string.world_meeting_city_desc, city, overlapText)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = spoken },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = city,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = overlapText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (count > 0) colors.primary else mutedContentColor(),
+                            maxLines = 1,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        slots.forEach { slot ->
+                            val cellColor = when {
+                                slot.overlapping -> colors.primary
+                                slot.baseWorking -> colors.primary.copy(alpha = 0.20f)
+                                else -> colors.outlineVariant.copy(alpha = 0.45f)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(14.dp)
+                                    .background(cellColor, ClockSmallShape),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        listOf(0, 6, 12, 18, 23).forEach { hour ->
+                            Text(
+                                text = "%02d".format(hour),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = mutedContentColor(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

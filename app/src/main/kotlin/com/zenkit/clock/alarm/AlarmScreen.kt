@@ -53,12 +53,16 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -143,6 +147,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 
@@ -156,6 +161,7 @@ private enum class AlarmDialog {
     WAKE_MISSION,
     ALTERNATING_START,
     SHIFT_CYCLE,
+    DATE_OVERRIDES,
 }
 
 private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, FADE_IN, THEME_MODE, HOLIDAYS, PERMISSIONS, ABOUT, PRIVACY }
@@ -690,7 +696,7 @@ private fun AlarmCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun AlarmEditPage(
     initial: Alarm,
@@ -765,6 +771,12 @@ private fun AlarmEditPage(
     var snoozeInterval by rememberSaveable { mutableIntStateOf(initial.snoozeIntervalMinutes) }
     var snoozeCount by rememberSaveable { mutableIntStateOf(initial.snoozeMaxCount) }
     var wakeMission by rememberSaveable { mutableStateOf(initial.wakeMission) }
+    var overrideEncoded by rememberSaveable {
+        mutableStateOf(ScheduleRule(overrides = initial.rule.overrides).encode())
+    }
+    val overrides = remember(overrideEncoded) { ScheduleRule.decode(overrideEncoded).overrides }
+    var showOverrideDatePicker by remember { mutableStateOf(false) }
+    var choosingOverrideDate by remember { mutableStateOf<LocalDate?>(null) }
     var dialog by remember { mutableStateOf<AlarmDialog?>(null) }
     var systemPicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -799,8 +811,10 @@ private fun AlarmEditPage(
         cycleLengthDays,
         cycleWorkDays,
         cycleAnchorEpochDay,
+        overrides,
+        mode,
     ) {
-        val overrides = initial.rule.overrides
+        val overridesForRule = if (mode == RepeatMode.ONCE) emptyMap() else overrides
         when (mode) {
             RepeatMode.ALTERNATING_WEEK -> {
                 val bigWeek = Alarms.WORKDAYS + DayOfWeek.SATURDAY
@@ -809,7 +823,7 @@ private fun AlarmEditPage(
                     anchorEpochDay = alternatingAnchorEpochDay,
                     weekADays = if (alternatingBigFirst) bigWeek else Alarms.WORKDAYS,
                     weekBDays = if (alternatingBigFirst) Alarms.WORKDAYS else bigWeek,
-                    overrides = overrides,
+                    overrides = overridesForRule,
                 )
             }
             RepeatMode.SHIFT_CYCLE -> ScheduleRule(
@@ -817,9 +831,9 @@ private fun AlarmEditPage(
                 anchorEpochDay = cycleAnchorEpochDay,
                 cycleLengthDays = cycleLengthDays,
                 cycleWorkDays = cycleWorkDays,
-                overrides = overrides,
+                overrides = overridesForRule,
             )
-            else -> ScheduleRule(overrides = overrides)
+            else -> ScheduleRule(overrides = overridesForRule)
         }.normalized()
     }
 
@@ -994,7 +1008,12 @@ private fun AlarmEditPage(
                             RepeatChip(
                                 text = stringResource(R.string.alarm_repeat_once),
                                 selected = mode == RepeatMode.ONCE,
-                                onClick = { mode = RepeatMode.ONCE },
+                                onClick = {
+                                    if (mode != RepeatMode.ONCE) {
+                                        overrideEncoded = ScheduleRule().encode()
+                                    }
+                                    mode = RepeatMode.ONCE
+                                },
                             )
                             RepeatChip(
                                 text = stringResource(R.string.alarm_repeat_workdays),
@@ -1198,6 +1217,17 @@ private fun AlarmEditPage(
                                         contentDescription = stringResource(R.string.alarm_setting_holiday),
                                     )
                                 },
+                            )
+                            RowDivider()
+                            SettingsRow(
+                                title = stringResource(R.string.alarm_overrides_title),
+                                subtitle = stringResource(R.string.alarm_overrides_desc),
+                                value = if (overrides.isEmpty()) {
+                                    stringResource(R.string.alarm_overrides_none)
+                                } else {
+                                    stringResource(R.string.alarm_overrides_count, overrides.size)
+                                },
+                                onClick = { dialog = AlarmDialog.DATE_OVERRIDES },
                             )
                         }
                     }
@@ -1498,7 +1528,145 @@ private fun AlarmEditPage(
             )
         }
 
+        AlarmDialog.DATE_OVERRIDES -> {
+            AlertDialog(
+                onDismissRequest = { dialog = null },
+                containerColor = palette.card,
+                shape = ClockLargeShape,
+                title = {
+                    Text(
+                        text = stringResource(R.string.alarm_overrides_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        if (overrides.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.alarm_overrides_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = mutedContentColor(),
+                            )
+                        } else {
+                            overrides.entries.sortedBy { it.key }.forEach { (date, ring) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.alarm_override_date,
+                                                TimeFormat.formatShortDate(date),
+                                                TimeFormat.weekdayShort(date.dayOfWeek),
+                                            ),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                if (ring) R.string.alarm_override_ring else R.string.alarm_override_skip,
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (ring) colors.primary else mutedContentColor(),
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            overrideEncoded = ScheduleRule(overrides = overrides)
+                                                .withoutOverride(date)
+                                                .encode()
+                                        },
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.alarm_override_remove),
+                                            color = colors.error,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = overrides.size < ScheduleRule.MAX_OVERRIDES,
+                        onClick = { showOverrideDatePicker = true },
+                    ) {
+                        Text(text = stringResource(R.string.alarm_override_add))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { dialog = null }) {
+                        Text(text = stringResource(R.string.action_done))
+                    }
+                },
+            )
+        }
+
         null -> Unit
+    }
+
+    if (showOverrideDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showOverrideDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val millis = datePickerState.selectedDateMillis
+                        if (millis != null) {
+                            choosingOverrideDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                            showOverrideDatePicker = false
+                            dialog = null
+                        }
+                    },
+                ) {
+                    Text(text = stringResource(R.string.action_next))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOverrideDatePicker = false }) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            },
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    choosingOverrideDate?.let { date ->
+        val current = overrides[date]
+        ChoiceDialog(
+            title = stringResource(
+                R.string.alarm_override_choice_title,
+                TimeFormat.formatShortDate(date),
+                TimeFormat.weekdayShort(date.dayOfWeek),
+            ),
+            options = listOf(
+                ChoiceOption(label = stringResource(R.string.alarm_override_ring), selected = current == true),
+                ChoiceOption(label = stringResource(R.string.alarm_override_skip), selected = current == false),
+            ),
+            onSelect = { index ->
+                val ring = index == 0
+                overrideEncoded = ScheduleRule(overrides = overrides).withOverride(date, ring).encode()
+                choosingOverrideDate = null
+                dialog = AlarmDialog.DATE_OVERRIDES
+            },
+            onDismiss = {
+                choosingOverrideDate = null
+                dialog = AlarmDialog.DATE_OVERRIDES
+            },
+        )
     }
 
     if (systemPicker) {

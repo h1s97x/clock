@@ -3,6 +3,8 @@
     <string name="app_name">时钟</string>
 
     <string name="action_cancel">取消</string>
+    <string name="action_done">完成</string>
+    <string name="action_next">下一步</string>
     <string name="action_save">保存</string>
     <string name="action_delete">删除</string>
     <string name="action_ok">知道了</string>
@@ -242,6 +244,18 @@
     <string name="alarm_skip_next">跳过下一次</string>
     <string name="alarm_skip_next_done">已跳过 %1$s</string>
     <string name="alarm_skip_next_undo">撤销</string>
+    <string name="alarm_overrides_title">单日覆盖</string>
+    <string name="alarm_overrides_desc">指定某一天强制响铃或不响，优先于排班与节假日</string>
+    <string name="alarm_overrides_none">未设置</string>
+    <string name="alarm_overrides_count">已设 %1$d 天</string>
+    <string name="alarm_overrides_dialog_title">单日覆盖</string>
+    <string name="alarm_overrides_empty">暂无单日覆盖</string>
+    <string name="alarm_override_date">%1$s %2$s</string>
+    <string name="alarm_override_ring">强制响铃</string>
+    <string name="alarm_override_skip">强制不响</string>
+    <string name="alarm_override_remove">移除</string>
+    <string name="alarm_override_add">添加日期</string>
+    <string name="alarm_override_choice_title">%1$s %2$s 如何响铃</string>
     <string name="alarm_ring_label_default">闹钟</string>
     <string name="alarm_settings_title">闹钟设置</string>
     <string name="settings_section_appearance">外观</string>

@@ -265,6 +265,31 @@ class ScheduleRuleTest {
     }
 
     @Test
+    fun `editor override add toggle and remove survive encode round trip and affect upcoming triggers`() {
+        val forcedOn = date("2027-01-02")
+        val forcedOff = date("2027-01-04")
+        val rule = ScheduleRule(pattern = SchedulePattern.WEEKLY, overrides = emptyMap())
+            .withOverride(forcedOff, false)
+            .withOverride(forcedOn, true)
+        val decoded = ScheduleRule.decode(rule.encode())
+        assertEquals(mapOf(forcedOff to false, forcedOn to true), decoded.overrides)
+
+        val alarm = Alarms.normalize(
+            Alarm(hour = 7, minute = 0, repeatDays = Alarms.WORKDAYS, rule = decoded),
+        )
+        assertTrue(Alarms.ringsOnDate(alarm, forcedOn))
+        assertFalse(Alarms.ringsOnDate(alarm, forcedOff))
+
+        val upcoming = Alarms.upcomingTriggers(alarm, millis("2027-01-01T00:00:00+08:00"), 4, zone)
+        val dates = upcoming.map { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        assertTrue(forcedOn in dates)
+        assertFalse(forcedOff in dates)
+
+        val removed = decoded.withoutOverride(forcedOff)
+        assertEquals(mapOf(forcedOn to true), ScheduleRule.decode(removed.encode()).overrides)
+    }
+
+    @Test
     fun `normalize keeps custom weekly repeat days and defaults template rule`() {
         val alarm = Alarm(hour = 25, minute = -3, label = "  x  ", repeatDays = setOf(DayOfWeek.MONDAY))
         val normalized = Alarms.normalize(alarm)

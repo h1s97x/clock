@@ -16,6 +16,9 @@ enum class AlarmRingtone(val key: String) {
 
     /** A ringtone picked from the device's system alarm / ringtone / notification sounds. */
     SYSTEM("system"),
+
+    /** Picks a random built-in or library ringtone each time the alarm starts ringing. */
+    RANDOM("random"),
     ;
 
     companion object {
@@ -27,6 +30,7 @@ enum class AlarmRingtone(val key: String) {
 enum class VibrateMode(val key: String) {
     DEFAULT("default"),
     STRONG("strong"),
+    RAPID("rapid"),
     OFF("off"),
     ;
 
@@ -57,6 +61,8 @@ data class Alarm(
     val snoozeMaxCount: Int = 3,
     /** Offline anti-snooze mission that must be completed before dismissing the ring page. */
     val wakeMission: WakeMissionType = WakeMissionType.NONE,
+    /** Library custom ringtone chosen for [ringtone] == [AlarmRingtone.CUSTOM]; null uses the active legacy slot. */
+    val customRingtoneId: Long? = null,
 )
 
 object Alarms {

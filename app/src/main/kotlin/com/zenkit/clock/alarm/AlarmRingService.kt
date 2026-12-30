@@ -58,13 +58,17 @@ class AlarmRingService : Service() {
         override fun run() {
             val currentPlayer = player ?: return
             val elapsed = SystemClock.elapsedRealtime() - fadeStartedAt
-            val volume = RingVolume.at(elapsed, settings.fadeInEnabled, targetVolume)
+            val duration = fadeDurationMillis()
+            val volume = RingVolume.at(elapsed, duration, true, targetVolume)
             runCatching { currentPlayer.setVolume(volume, volume) }
-            if (settings.fadeInEnabled && elapsed < RingVolume.FADE_DURATION_MILLIS) {
+            if (duration > 0L && elapsed < duration) {
                 handler.postDelayed(this, VOLUME_TICK_MILLIS)
             }
         }
     }
+
+    private fun fadeDurationMillis(): Long =
+        if (settings.fadeInEnabled) settings.fadeInSeconds.coerceAtLeast(0) * 1000L else 0L
 
     private val autoStopRunnable = Runnable { stopRingingAndSelf() }
 
@@ -111,12 +115,12 @@ class AlarmRingService : Service() {
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        val created = AlarmRingtonePlayer.create(this, alert.ringtone, attributes)
+        val created = AlarmRingtonePlayer.create(this, alert.ringtone, alert.customRingtoneId, attributes)
         player = created
         if (created != null) {
             runCatching {
                 created.isLooping = true
-                val initial = if (settings.fadeInEnabled) 0f else targetVolume
+                val initial = if (fadeDurationMillis() > 0L) 0f else targetVolume
                 created.setVolume(initial, initial)
                 created.start()
             }
@@ -224,6 +228,7 @@ class AlarmRingService : Service() {
             VibrateMode.OFF -> return
             VibrateMode.DEFAULT -> longArrayOf(0L, 600L, 400L)
             VibrateMode.STRONG -> longArrayOf(0L, 1000L, 300L)
+            VibrateMode.RAPID -> longArrayOf(0L, 200L, 120L)
         }
         val target = systemVibrator() ?: return
         vibrator = target

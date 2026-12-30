@@ -5,6 +5,7 @@ import com.zenkit.clock.domain.time.AlarmRingtone
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.CountdownState
 import com.zenkit.clock.domain.time.CountdownTimer
+import com.zenkit.clock.domain.time.CustomRingtone
 import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.ScheduleRule
 import com.zenkit.clock.domain.time.StopwatchState
@@ -26,6 +27,8 @@ object StateCodec {
     private const val ALARM_VERSION = "2"
     private const val ALARM_VERSION_V3 = "3"
     private const val ALARM_VERSION_V4 = "4"
+    private const val ALARM_VERSION_V5 = "5"
+    private const val CUSTOM_RINGTONE_VERSION = "1"
     private const val PRESET_VERSION = "1"
     private const val SETTINGS_VERSION = "1"
 
@@ -156,14 +159,15 @@ object StateCodec {
     }
 
     /**
-     * v4 alarm line: `4|id|hour|minute|label|mask|enabled|skipHolidays|ringtone|vibrate|snoozeEnabled|snoozeInterval|snoozeCount|rule|skipNextEpochDay|wakeMission`
-     * v3 lines (trailing rule and one-off skip optional while decoding), v2 lines (`2|...` without rule) and
+     * v5 alarm line: `5|id|hour|minute|label|mask|enabled|skipHolidays|ringtone|vibrate|snoozeEnabled|snoozeInterval|snoozeCount|rule|skipNextEpochDay|wakeMission|customRingtoneId`
+     * v4/v3 lines (trailing rule, one-off skip and mission optional while decoding), v2 lines (`2|...` without rule) and
      * v1 MVP lines (`1|id|hour|minute|label|mask|enabled`) are still accepted; missing rule fields fall back
-     * to the legacy weekly rule, missing wakeMission falls back to [WakeMissionType.NONE].
+     * to the legacy weekly rule, missing wakeMission falls back to [WakeMissionType.NONE], missing
+     * customRingtoneId falls back to null (legacy active custom slot).
      */
     fun encodeAlarms(alarms: List<Alarm>): String = alarms.joinToString(LIST_SEP) { alarm ->
         listOf(
-            ALARM_VERSION_V4,
+            ALARM_VERSION_V5,
             alarm.id.toString(),
             alarm.hour.coerceIn(0, 23).toString(),
             alarm.minute.coerceIn(0, 59).toString(),
@@ -179,6 +183,7 @@ object StateCodec {
             alarm.rule.normalized().encode(),
             alarm.skipNextEpochDay?.toString().orEmpty(),
             alarm.wakeMission.key,
+            alarm.customRingtoneId?.toString().orEmpty(),
         ).joinToString(FIELD_SEP)
     }
 
@@ -189,7 +194,8 @@ object StateCodec {
             runCatching {
                 val fields = line.split(FIELD_SEP)
                 val version = fields.firstOrNull()
-                val isRuleVersion = version == ALARM_VERSION_V3 || version == ALARM_VERSION_V4
+                val isRuleVersion = version == ALARM_VERSION_V3 || version == ALARM_VERSION_V4 ||
+                    version == ALARM_VERSION_V5
                 val supported = version == VERSION || version == ALARM_VERSION || isRuleVersion
                 if (fields.size < 7 || !supported) return@mapNotNull null
                 val id = fields[1].toLongOrNull() ?: return@mapNotNull null
@@ -220,10 +226,15 @@ object StateCodec {
                         snoozeMaxCount = fields[12].toIntOrNull()?.coerceIn(1, 10) ?: 3,
                         rule = rule,
                         skipNextEpochDay = fields.getOrNull(14)?.toLongOrNull(),
-                        wakeMission = if (version == ALARM_VERSION_V4) {
+                        wakeMission = if (isRuleVersion && version != ALARM_VERSION_V3) {
                             WakeMissionType.fromKey(fields.getOrNull(15))
                         } else {
                             WakeMissionType.NONE
+                        },
+                        customRingtoneId = if (version == ALARM_VERSION_V5) {
+                            fields.getOrNull(16)?.toLongOrNull()
+                        } else {
+                            null
                         },
                     )
                 } else {
@@ -266,7 +277,33 @@ object StateCodec {
         }.distinctBy { it.id }
     }
 
-    /** Settings line: `1|ringDurationMinutes|dismissKey|defaultRingtoneKey|upcomingNotify|fadeIn`. */
+    /** Custom ringtone library line: `1|id|name|uri`. */
+    fun encodeCustomRingtones(ringtones: List<CustomRingtone>): String = ringtones.joinToString(LIST_SEP) { tone ->
+        listOf(
+            CUSTOM_RINGTONE_VERSION,
+            tone.id.toString(),
+            escape(tone.name),
+            escape(tone.uri),
+        ).joinToString(FIELD_SEP)
+    }
+
+    fun decodeCustomRingtones(raw: String?): List<CustomRingtone> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(LIST_SEP).mapNotNull { line ->
+            if (line.isBlank()) return@mapNotNull null
+            runCatching {
+                val fields = line.split(FIELD_SEP)
+                if (fields.size < 4 || fields[0] != CUSTOM_RINGTONE_VERSION) return@mapNotNull null
+                val id = fields[1].toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
+                val name = unescape(fields[2]).trim()
+                val uri = unescape(fields[3]).trim()
+                if (name.isEmpty() || uri.isEmpty()) return@mapNotNull null
+                CustomRingtone(id = id, name = name, uri = uri)
+            }.getOrNull()
+        }.distinctBy { it.id }
+    }
+
+    /** Settings line: `1|ringDurationMinutes|dismissKey|defaultRingtoneKey|upcomingNotify|fadeIn|fadeInSeconds`. */
     fun encodeSettings(settings: ClockSettings): String = listOf(
         SETTINGS_VERSION,
         settings.ringDurationMinutes.toString(),
@@ -274,6 +311,7 @@ object StateCodec {
         settings.defaultRingtone.key,
         if (settings.upcomingNotifyEnabled) "1" else "0",
         if (settings.fadeInEnabled) "1" else "0",
+        settings.fadeInSeconds.coerceIn(0, 30).toString(),
     ).joinToString(FIELD_SEP)
 
     fun decodeSettings(raw: String?): ClockSettings {
@@ -281,6 +319,8 @@ object StateCodec {
         return runCatching {
             val fields = raw.split(FIELD_SEP)
             if (fields.size < 6 || fields[0] != SETTINGS_VERSION) return ClockSettings()
+            val fadeInEnabled = fields[5] == "1"
+            val defaultFadeSeconds = if (fadeInEnabled) ClockSettings().fadeInSeconds else 0
             ClockSettings(
                 ringDurationMinutes = fields[1].toIntOrNull()
                     ?.takeIf { it in ClockSettings.RING_DURATION_OPTIONS }
@@ -288,7 +328,10 @@ object StateCodec {
                 dismissMode = DismissMode.fromKey(fields[2]),
                 defaultRingtone = AlarmRingtone.fromKey(fields[3]),
                 upcomingNotifyEnabled = fields[4] == "1",
-                fadeInEnabled = fields[5] == "1",
+                fadeInEnabled = fadeInEnabled,
+                fadeInSeconds = fields.getOrNull(6)?.toIntOrNull()
+                    ?.takeIf { it in ClockSettings.FADE_IN_OPTIONS }
+                    ?: defaultFadeSeconds,
             )
         }.getOrDefault(ClockSettings())
     }

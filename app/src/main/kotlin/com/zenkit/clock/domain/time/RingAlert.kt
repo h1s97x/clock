@@ -16,6 +16,8 @@ data class RingAlert(
     /** How many snoozes are still allowed after the current ring. */
     val snoozeRemaining: Int,
     val wakeMission: WakeMissionType = WakeMissionType.NONE,
+    /** Library custom ringtone chosen when [ringtone] == [AlarmRingtone.CUSTOM]. */
+    val customRingtoneId: Long? = null,
 ) {
     fun canSnooze(): Boolean = snoozeEnabled && snoozeRemaining > 0
 
@@ -37,6 +39,7 @@ data class RingAlert(
             snoozeIntervalMinutes = alarm.snoozeIntervalMinutes,
             snoozeRemaining = if (alarm.snoozeEnabled) alarm.snoozeMaxCount else 0,
             wakeMission = alarm.wakeMission,
+            customRingtoneId = alarm.customRingtoneId,
         )
     }
 }
@@ -46,10 +49,14 @@ object RingVolume {
     const val FADE_DURATION_MILLIS = 30_000L
     private const val FLOOR = 0.15f
 
-    fun at(elapsedMillis: Long, fadeIn: Boolean, target: Float): Float {
+    fun at(elapsedMillis: Long, fadeIn: Boolean, target: Float): Float =
+        at(elapsedMillis, FADE_DURATION_MILLIS, fadeIn, target)
+
+    /** Ramp variant with a configurable [fadeDurationMillis]; a non-positive duration behaves like fade disabled. */
+    fun at(elapsedMillis: Long, fadeDurationMillis: Long, fadeIn: Boolean, target: Float): Float {
         val clampedTarget = target.coerceIn(0f, 1f)
-        if (!fadeIn) return clampedTarget
-        val fraction = (elapsedMillis.coerceAtLeast(0).toFloat() / FADE_DURATION_MILLIS).coerceIn(0f, 1f)
+        if (!fadeIn || fadeDurationMillis <= 0L) return clampedTarget
+        val fraction = (elapsedMillis.coerceAtLeast(0).toFloat() / fadeDurationMillis).coerceIn(0f, 1f)
         return (clampedTarget * (FLOOR + (1f - FLOOR) * fraction)).coerceIn(0f, 1f)
     }
 }

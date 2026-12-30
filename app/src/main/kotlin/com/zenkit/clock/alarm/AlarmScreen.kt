@@ -68,6 +68,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -95,6 +96,7 @@ import com.zenkit.clock.domain.time.AlarmRingtone
 import com.zenkit.clock.domain.time.Alarms
 import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.ClockSettings
+import com.zenkit.clock.domain.time.CustomRingtone
 import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.HolidayDataInfo
 import com.zenkit.clock.domain.time.SchedulePattern
@@ -153,7 +155,7 @@ private enum class AlarmDialog {
     SHIFT_CYCLE,
 }
 
-private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, HOLIDAYS, PERMISSIONS, ABOUT, PRIVACY }
+private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, FADE_IN, HOLIDAYS, PERMISSIONS, ABOUT, PRIVACY }
 
 private sealed interface AlarmPage {
     data object List : AlarmPage
@@ -161,6 +163,8 @@ private sealed interface AlarmPage {
     data class Edit(val id: Long) : AlarmPage
     data object Settings : AlarmPage
 }
+
+private data class RingtoneOption(val ringtone: AlarmRingtone, val customId: Long? = null)
 
 private const val SNOOZE_INTERVAL_OPTIONS = "5,10,15,30"
 private const val SNOOZE_COUNT_OPTIONS = "1,2,3,5"
@@ -173,6 +177,7 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
     val alarms by viewModel.alarms.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val customRingtoneName by viewModel.customRingtoneName.collectAsState()
+    val customRingtones by viewModel.customRingtones.collectAsState()
     val customRingtoneUri by viewModel.customRingtoneUri.collectAsState()
     val systemRingtoneName by viewModel.systemRingtoneName.collectAsState()
     val systemRingtoneUri by viewModel.systemRingtoneUri.collectAsState()
@@ -214,16 +219,24 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
             }
         }
     }
-    val removeCustomRingtone: () -> Unit = {
-        customRingtoneUri?.let { uri ->
-            runCatching {
-                context.contentResolver.releasePersistableUriPermission(
-                    Uri.parse(uri),
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+    val removeCustomRingtone: (Long?) -> Unit = { id ->
+        val releaseUri: (String) -> Unit = { uri ->
+            if (!uri.startsWith(CustomRingtoneStore.PRIVATE_URI_PREFIX)) {
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(uri),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
             }
         }
-        viewModel.removeCustomRingtone()
+        if (id == null) {
+            customRingtoneUri?.let(releaseUri)
+            viewModel.removeCustomRingtone()
+        } else {
+            customRingtones.firstOrNull { it.id == id }?.let { releaseUri(it.uri) }
+            viewModel.removeCustomRingtone(id)
+        }
     }
 
     val importCustomHolidays: (Uri) -> Boolean = { uri ->
@@ -320,6 +333,7 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                     isNew = true,
                     settings = settings,
                     customRingtoneName = customRingtoneName,
+                    customRingtones = customRingtones,
                     systemRingtoneName = systemRingtoneName,
                     systemRingtoneUri = systemRingtoneUri,
                     onImportCustomRingtone = importCustomRingtone,
@@ -346,6 +360,7 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                             isNew = false,
                             settings = settings,
                             customRingtoneName = customRingtoneName,
+                            customRingtones = customRingtones,
                             systemRingtoneName = systemRingtoneName,
                             systemRingtoneUri = systemRingtoneUri,
                             onImportCustomRingtone = importCustomRingtone,
@@ -372,6 +387,7 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                 AlarmSettingsPage(
                     settings = settings,
                     customRingtoneName = customRingtoneName,
+                    customRingtones = customRingtones,
                     systemRingtoneName = systemRingtoneName,
                     systemRingtoneUri = systemRingtoneUri,
                     holidayData = holidayData,
@@ -672,10 +688,11 @@ private fun AlarmEditPage(
     isNew: Boolean,
     settings: ClockSettings,
     customRingtoneName: String?,
+    customRingtones: List<CustomRingtone>,
     systemRingtoneName: String?,
     systemRingtoneUri: String?,
     onImportCustomRingtone: (Uri) -> Boolean,
-    onRemoveCustomRingtone: () -> Unit,
+    onRemoveCustomRingtone: (Long?) -> Unit,
     onSelectSystemRingtone: (String, String) -> Boolean,
     onRemoveSystemRingtone: () -> Unit,
     onBack: () -> Unit,
@@ -733,6 +750,7 @@ private fun AlarmEditPage(
     }
     var skipHolidays by rememberSaveable { mutableStateOf(initial.skipHolidays) }
     var ringtone by rememberSaveable { mutableStateOf(initial.ringtone) }
+    var customRingtoneId by rememberSaveable { mutableLongStateOf(initial.customRingtoneId ?: -1L) }
     var vibrate by rememberSaveable { mutableStateOf(initial.vibrate) }
     var snoozeEnabled by rememberSaveable { mutableStateOf(initial.snoozeEnabled) }
     var snoozeInterval by rememberSaveable { mutableIntStateOf(initial.snoozeIntervalMinutes) }
@@ -1204,7 +1222,12 @@ private fun AlarmEditPage(
                 Column {
                     SettingsRow(
                         title = stringResource(R.string.alarm_setting_ringtone),
-                        value = ringtoneLabel(ringtone, settings.defaultRingtone, customRingtoneName, systemRingtoneName),
+                        value = ringtoneLabel(
+                            ringtone = ringtone,
+                            defaultRingtone = settings.defaultRingtone,
+                            customRingtoneName = customNameFor(customRingtoneId, customRingtones, customRingtoneName),
+                            systemRingtoneName = systemRingtoneName,
+                        ),
                         onClick = { dialog = AlarmDialog.RINGTONE },
                     )
                     RowDivider()
@@ -1270,6 +1293,7 @@ private fun AlarmEditPage(
                             snoozeIntervalMinutes = snoozeInterval,
                             snoozeMaxCount = snoozeCount,
                             wakeMission = wakeMission,
+                            customRingtoneId = customRingtoneId.takeIf { ringtone == AlarmRingtone.CUSTOM && it >= 0L },
                         ),
                     )
                 },
@@ -1281,36 +1305,59 @@ private fun AlarmEditPage(
     when (dialog) {
         AlarmDialog.RINGTONE -> {
             val options = buildList {
-                add(AlarmRingtone.DEFAULT)
-                add(AlarmRingtone.MORNING)
-                add(AlarmRingtone.BREEZE)
-                add(AlarmRingtone.BELL)
-                if (systemRingtoneName != null) add(AlarmRingtone.SYSTEM)
-                if (customRingtoneName != null) add(AlarmRingtone.CUSTOM)
+                add(RingtoneOption(AlarmRingtone.DEFAULT))
+                add(RingtoneOption(AlarmRingtone.MORNING))
+                add(RingtoneOption(AlarmRingtone.BREEZE))
+                add(RingtoneOption(AlarmRingtone.BELL))
+                add(RingtoneOption(AlarmRingtone.RANDOM))
+                if (systemRingtoneName != null) add(RingtoneOption(AlarmRingtone.SYSTEM))
+                if (customRingtones.isEmpty() && customRingtoneName != null) {
+                    add(RingtoneOption(AlarmRingtone.CUSTOM, null))
+                }
+                customRingtones.forEach { entry -> add(RingtoneOption(AlarmRingtone.CUSTOM, entry.id)) }
             }
             ChoiceDialog(
                 title = stringResource(R.string.alarm_ringtone_dialog_title),
                 options = options.map { option ->
-                    ChoiceOption(
-                        label = if (option == AlarmRingtone.DEFAULT) {
-                            stringResource(
-                                R.string.alarm_ringtone_default,
-                                ringtoneName(settings.defaultRingtone, customRingtoneName, systemRingtoneName),
-                            )
-                        } else {
-                            ringtoneName(option, customRingtoneName, systemRingtoneName)
-                        },
-                        selected = option == ringtone,
-                    )
+                    val label = when (option.ringtone) {
+                        AlarmRingtone.DEFAULT -> stringResource(
+                            R.string.alarm_ringtone_default,
+                            ringtoneName(settings.defaultRingtone, customRingtoneName, systemRingtoneName),
+                        )
+                        AlarmRingtone.CUSTOM -> {
+                            val name = option.customId
+                                ?.let { id -> customRingtones.firstOrNull { it.id == id }?.name }
+                                ?: customRingtoneName
+                            if (name != null) {
+                                stringResource(R.string.alarm_ringtone_custom_named, name)
+                            } else {
+                                stringResource(R.string.alarm_ringtone_custom)
+                            }
+                        }
+                        else -> ringtoneName(option.ringtone, customRingtoneName, systemRingtoneName)
+                    }
+                    val selected = if (option.ringtone == AlarmRingtone.CUSTOM) {
+                        ringtone == AlarmRingtone.CUSTOM &&
+                            option.customId == customRingtoneId.takeIf { it >= 0L }
+                    } else {
+                        option.ringtone == ringtone
+                    }
+                    ChoiceOption(label = label, selected = selected)
                 },
                 onSelect = { index ->
-                    ringtone = options[index]
+                    val chosen = options[index]
+                    ringtone = chosen.ringtone
+                    customRingtoneId = if (chosen.ringtone == AlarmRingtone.CUSTOM) {
+                        chosen.customId ?: -1L
+                    } else {
+                        -1L
+                    }
                     dialog = null
                 },
                 onDismiss = { dialog = null },
                 footer = {
                     RingtoneDialogFooter(
-                        hasCustom = customRingtoneName != null,
+                        hasCustom = customRingtones.isNotEmpty() || customRingtoneName != null,
                         hasSystem = systemRingtoneName != null,
                         onPickSystem = {
                             dialog = null
@@ -1321,8 +1368,16 @@ private fun AlarmEditPage(
                             launchRingtoneImport()
                         },
                         onRemoveCustom = {
-                            onRemoveCustomRingtone()
-                            if (ringtone == AlarmRingtone.CUSTOM) ringtone = AlarmRingtone.DEFAULT
+                            val removingId = if (ringtone == AlarmRingtone.CUSTOM) {
+                                customRingtoneId.takeIf { it >= 0L }
+                            } else {
+                                null
+                            }
+                            onRemoveCustomRingtone(removingId)
+                            if (ringtone == AlarmRingtone.CUSTOM) {
+                                ringtone = AlarmRingtone.DEFAULT
+                                customRingtoneId = -1L
+                            }
                             dialog = null
                         },
                         onRemoveSystem = {
@@ -1569,6 +1624,7 @@ private fun ringtoneName(
     } else {
         stringResource(R.string.alarm_ringtone_custom)
     }
+    AlarmRingtone.RANDOM -> stringResource(R.string.alarm_ringtone_random)
     AlarmRingtone.DEFAULT -> stringResource(R.string.alarm_ringtone_morning)
 }
 
@@ -1979,11 +2035,20 @@ private fun queryDocumentDisplayName(resolver: ContentResolver, uri: Uri): Strin
         }
     }.getOrNull()
 
+private fun customNameFor(
+    customRingtoneId: Long,
+    customRingtones: List<CustomRingtone>,
+    legacyName: String?,
+): String? = customRingtoneId.takeIf { it >= 0L }
+    ?.let { id -> customRingtones.firstOrNull { it.id == id }?.name }
+    ?: legacyName
+
 @Composable
 private fun vibrateLabel(mode: VibrateMode): String = stringResource(
     when (mode) {
         VibrateMode.DEFAULT -> R.string.alarm_vibrate_default
         VibrateMode.STRONG -> R.string.alarm_vibrate_strong
+        VibrateMode.RAPID -> R.string.alarm_vibrate_rapid
         VibrateMode.OFF -> R.string.alarm_vibrate_off
     },
 )
@@ -2015,15 +2080,29 @@ private fun Set<DayOfWeek>.toMask(): Int =
 private fun Int.toDays(): Set<DayOfWeek> =
     DayOfWeek.entries.filter { (this and (1 shl it.ordinal)) != 0 }.toSet()
 
+private fun currentFadeSeconds(settings: ClockSettings): Int =
+    if (settings.fadeInEnabled) settings.fadeInSeconds.coerceIn(0, 30) else 0
+
+@Composable
+private fun fadeInLabel(settings: ClockSettings): String {
+    val seconds = currentFadeSeconds(settings)
+    return if (seconds == 0) {
+        stringResource(R.string.settings_fade_in_off)
+    } else {
+        stringResource(R.string.settings_fade_in_option, seconds)
+    }
+}
+
 @Composable
 private fun AlarmSettingsPage(
     settings: ClockSettings,
     customRingtoneName: String?,
+    customRingtones: List<CustomRingtone>,
     systemRingtoneName: String?,
     systemRingtoneUri: String?,
     holidayData: HolidayDataInfo,
     onImportCustomRingtone: (Uri) -> Boolean,
-    onRemoveCustomRingtone: () -> Unit,
+    onRemoveCustomRingtone: (Long?) -> Unit,
     onSelectSystemRingtone: (String, String) -> Boolean,
     onRemoveSystemRingtone: () -> Unit,
     onImportCustomHolidays: (Uri) -> Boolean,
@@ -2113,13 +2192,8 @@ private fun AlarmSettingsPage(
                         SettingsRow(
                             title = stringResource(R.string.settings_fade_in),
                             subtitle = stringResource(R.string.settings_fade_in_desc),
-                            trailing = {
-                                ClockSwitch(
-                                    checked = settings.fadeInEnabled,
-                                    onCheckedChange = { onUpdate(settings.copy(fadeInEnabled = it)) },
-                                    contentDescription = stringResource(R.string.settings_fade_in),
-                                )
-                            },
+                            value = fadeInLabel(settings),
+                            onClick = { dialog = SettingsDialog.FADE_IN },
                         )
                     }
                 }
@@ -2205,8 +2279,9 @@ private fun AlarmSettingsPage(
                 add(AlarmRingtone.MORNING)
                 add(AlarmRingtone.BREEZE)
                 add(AlarmRingtone.BELL)
+                add(AlarmRingtone.RANDOM)
                 if (systemRingtoneName != null) add(AlarmRingtone.SYSTEM)
-                if (customRingtoneName != null) add(AlarmRingtone.CUSTOM)
+                if (customRingtoneName != null || customRingtones.isNotEmpty()) add(AlarmRingtone.CUSTOM)
             }
             ChoiceDialog(
                 title = stringResource(R.string.settings_default_ringtone),
@@ -2223,7 +2298,7 @@ private fun AlarmSettingsPage(
                 onDismiss = { dialog = null },
                 footer = {
                     RingtoneDialogFooter(
-                        hasCustom = customRingtoneName != null,
+                        hasCustom = customRingtones.isNotEmpty() || customRingtoneName != null,
                         hasSystem = systemRingtoneName != null,
                         onPickSystem = {
                             dialog = null
@@ -2234,7 +2309,7 @@ private fun AlarmSettingsPage(
                             launchRingtoneImport()
                         },
                         onRemoveCustom = {
-                            onRemoveCustomRingtone()
+                            onRemoveCustomRingtone(null)
                             dialog = null
                         },
                         onRemoveSystem = {
@@ -2245,6 +2320,26 @@ private fun AlarmSettingsPage(
                 },
             )
         }
+
+        SettingsDialog.FADE_IN -> ChoiceDialog(
+            title = stringResource(R.string.settings_fade_in_duration),
+            options = ClockSettings.FADE_IN_OPTIONS.map { seconds ->
+                ChoiceOption(
+                    label = if (seconds == 0) {
+                        stringResource(R.string.settings_fade_in_off)
+                    } else {
+                        stringResource(R.string.settings_fade_in_option, seconds)
+                    },
+                    selected = currentFadeSeconds(settings) == seconds,
+                )
+            },
+            onSelect = { index ->
+                val seconds = ClockSettings.FADE_IN_OPTIONS[index]
+                onUpdate(settings.copy(fadeInEnabled = seconds > 0, fadeInSeconds = seconds))
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
 
         SettingsDialog.PERMISSIONS -> PermissionGuideDialog(onDismiss = { dialog = null })
 

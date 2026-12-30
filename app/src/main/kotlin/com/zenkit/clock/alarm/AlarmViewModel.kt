@@ -7,6 +7,7 @@ import com.zenkit.clock.domain.time.AlarmRingtone
 import com.zenkit.clock.domain.time.Alarms
 import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.ClockSettings
+import com.zenkit.clock.domain.time.CustomRingtone
 import com.zenkit.clock.domain.time.HolidayCalendar
 import com.zenkit.clock.domain.time.HolidayDataFormat
 import com.zenkit.clock.domain.time.HolidayDataInfo
@@ -45,6 +46,13 @@ class AlarmViewModel(
     /** Display name of the imported custom ringtone, or null when no custom ringtone is available. */
     val customRingtoneName: StateFlow<String?> = _customRingtoneName.asStateFlow()
 
+    private val _customRingtones = MutableStateFlow(
+        normalizeCustomRingtoneLibrary(repository.loadCustomRingtones()),
+    )
+
+    /** Multi-tone custom ringtone library (capped at [MAX_CUSTOM_RINGTONES]). */
+    val customRingtones: StateFlow<List<CustomRingtone>> = _customRingtones.asStateFlow()
+
     private val _systemRingtoneUri = MutableStateFlow(currentSystemRingtoneUri())
 
     /** URI of the selected system ringtone, or null when none is selected / still available. */
@@ -61,7 +69,37 @@ class AlarmViewModel(
     init {
         syncHolidayDataFromRepository()
         normalizeMissingCustomRingtone()
+        normalizeMissingCustomRingtoneIds()
         normalizeMissingSystemRingtone()
+    }
+
+    private fun normalizeCustomRingtoneLibrary(entries: List<CustomRingtone>): List<CustomRingtone> {
+        val store = customRingtoneStore
+        val filtered = entries.filter { entry ->
+            if (entry.uri.startsWith(CustomRingtoneStore.PRIVATE_URI_PREFIX)) {
+                store != null && store.existsFor(entry.id)
+            } else {
+                uriAvailable(entry.uri)
+            }
+        }.take(MAX_CUSTOM_RINGTONES)
+        if (filtered != entries) repository.saveCustomRingtones(filtered)
+        return filtered
+    }
+
+    private fun normalizeMissingCustomRingtoneIds() {
+        val ids = _customRingtones.value.map { it.id }.toSet()
+        if (_alarms.value.none { it.ringtone == AlarmRingtone.CUSTOM && it.customRingtoneId != null && it.customRingtoneId !in ids }) {
+            return
+        }
+        update(
+            _alarms.value.map {
+                if (it.ringtone == AlarmRingtone.CUSTOM && it.customRingtoneId != null && it.customRingtoneId !in ids) {
+                    it.copy(ringtone = AlarmRingtone.DEFAULT, customRingtoneId = null)
+                } else {
+                    it
+                }
+            },
+        )
     }
 
     /** Restores the imported holiday override (if any) so alarm triggers match the persisted data. */
@@ -102,7 +140,7 @@ class AlarmViewModel(
 
     /** Drops references to the custom ringtone when its file / persisted URI is gone. */
     private fun normalizeMissingCustomRingtone() {
-        if (_customRingtoneName.value != null) return
+        if (_customRingtoneName.value != null || _customRingtones.value.isNotEmpty()) return
         if (repository.loadCustomRingtoneUri() != null) {
             repository.saveCustomRingtoneUri(null)
             _customRingtoneUri.value = null
@@ -129,7 +167,11 @@ class AlarmViewModel(
         if (_alarms.value.any { it.ringtone == AlarmRingtone.CUSTOM }) {
             update(
                 _alarms.value.map {
-                    if (it.ringtone == AlarmRingtone.CUSTOM) it.copy(ringtone = AlarmRingtone.DEFAULT) else it
+                    if (it.ringtone == AlarmRingtone.CUSTOM) {
+                        it.copy(ringtone = AlarmRingtone.DEFAULT, customRingtoneId = null)
+                    } else {
+                        it
+                    }
                 },
             )
         }
@@ -252,7 +294,25 @@ class AlarmViewModel(
         repository.saveCustomRingtoneName(name)
         _customRingtoneUri.value = null
         _customRingtoneName.value = name
+        appendPrivateLibraryEntry(store, name)
         return true
+    }
+
+    /** Copies the just-saved legacy private file into a numbered library slot when capacity allows. */
+    private fun appendPrivateLibraryEntry(store: CustomRingtoneStore, name: String) {
+        if (_customRingtones.value.size >= MAX_CUSTOM_RINGTONES) return
+        val id = StoredIds.nextAvailable(_customRingtones.value.map { it.id })
+        val copied = runCatching {
+            store.file.inputStream().use { source -> store.saveWithId(id, source) }
+        }.getOrDefault(false)
+        if (!copied) return
+        updateCustomRingtones(
+            _customRingtones.value + CustomRingtone(
+                id = id,
+                name = name,
+                uri = CustomRingtoneStore.PRIVATE_URI_PREFIX + id,
+            ),
+        )
     }
 
     /**
@@ -268,16 +328,63 @@ class AlarmViewModel(
         customRingtoneStore?.clear()
         _customRingtoneUri.value = trimmed
         _customRingtoneName.value = name
+        if (_customRingtones.value.size < MAX_CUSTOM_RINGTONES &&
+            _customRingtones.value.none { it.uri == trimmed }
+        ) {
+            val id = StoredIds.nextAvailable(_customRingtones.value.map { it.id })
+            updateCustomRingtones(
+                _customRingtones.value + CustomRingtone(id = id, name = name, uri = trimmed),
+            )
+        }
         return true
     }
 
-    /** Removes the imported audio file / URI and points any references back to built-in ringtones. */
-    fun removeCustomRingtone() {
+    private fun updateCustomRingtones(entries: List<CustomRingtone>) {
+        _customRingtones.value = entries
+        repository.saveCustomRingtones(entries)
+    }
+
+    private fun clearLegacyCustomRingtone() {
         customRingtoneStore?.clear()
         repository.saveCustomRingtoneName(null)
         repository.saveCustomRingtoneUri(null)
         _customRingtoneName.value = null
         _customRingtoneUri.value = null
+    }
+
+    /** Removes one library ringtone, its private copy and alarm references pointing at it. */
+    fun removeCustomRingtone(id: Long) {
+        val entries = _customRingtones.value
+        val target = entries.firstOrNull { it.id == id } ?: return
+        if (target.uri.startsWith(CustomRingtoneStore.PRIVATE_URI_PREFIX)) {
+            customRingtoneStore?.delete(id)
+        }
+        val remaining = entries.filterNot { it.id == id }
+        updateCustomRingtones(remaining)
+        if (_alarms.value.any { it.ringtone == AlarmRingtone.CUSTOM && it.customRingtoneId == id }) {
+            update(
+                _alarms.value.map {
+                    if (it.ringtone == AlarmRingtone.CUSTOM && it.customRingtoneId == id) {
+                        it.copy(ringtone = AlarmRingtone.DEFAULT, customRingtoneId = null)
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
+        if (remaining.isEmpty()) {
+            clearLegacyCustomRingtone()
+            resetCustomRingtoneReferences()
+        }
+    }
+
+    /** Removes every custom ringtone (library, private copies and active slot) and resets references. */
+    fun removeCustomRingtone() {
+        _customRingtones.value
+            .filter { it.uri.startsWith(CustomRingtoneStore.PRIVATE_URI_PREFIX) }
+            .forEach { customRingtoneStore?.delete(it.id) }
+        updateCustomRingtones(emptyList())
+        clearLegacyCustomRingtone()
         resetCustomRingtoneReferences()
     }
 
@@ -365,5 +472,6 @@ class AlarmViewModel(
 
     private companion object {
         const val DEFAULT_SYSTEM_RINGTONE_NAME = "系统铃声"
+        const val MAX_CUSTOM_RINGTONES = 8
     }
 }

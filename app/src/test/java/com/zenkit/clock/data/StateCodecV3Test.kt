@@ -41,7 +41,7 @@ class StateCodecV3Test {
             snoozeMaxCount = 2,
         )
         val encoded = StateCodec.encodeAlarms(listOf(alarm))
-        assertTrue(encoded.startsWith("4|3|8|5|"))
+        assertTrue(encoded.startsWith("5|3|8|5|"))
         assertEquals(alarm, StateCodec.decodeAlarms(encoded).single())
     }
 

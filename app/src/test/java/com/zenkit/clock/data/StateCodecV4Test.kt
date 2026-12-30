@@ -9,6 +9,7 @@ import com.zenkit.clock.domain.time.VibrateMode
 import com.zenkit.clock.domain.time.WakeMissionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StateCodecV4Test {
@@ -37,8 +38,10 @@ class StateCodecV4Test {
             wakeMission = WakeMissionType.MATH_HARD,
         )
         val encoded = StateCodec.encodeAlarms(listOf(alarm))
-        assertTrue(encoded.startsWith("4|"))
-        assertTrue(encoded.endsWith("|math_hard"))
+        assertTrue(encoded.startsWith("5|"))
+        assertTrue(encoded.endsWith("|math_hard|"))
+        assertNull(alarm.customRingtoneId)
+        assertNull(StateCodec.decodeAlarms(encoded).single().customRingtoneId)
         assertEquals(listOf(alarm), StateCodec.decodeAlarms(encoded))
     }
 

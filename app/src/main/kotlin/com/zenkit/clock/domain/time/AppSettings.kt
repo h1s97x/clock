@@ -23,12 +23,22 @@ data class ClockSettings(
     val upcomingNotifyEnabled: Boolean = true,
     /** Gradually raise the alarm ringtone volume to the configured level. */
     val fadeInEnabled: Boolean = true,
+    /** Fade-in ramp length in seconds; 0 disables the ramp (options in [FADE_IN_OPTIONS]). */
+    val fadeInSeconds: Int = 15,
 ) {
     companion object {
         val RING_DURATION_OPTIONS = listOf(1, 3, 5, 10)
+        val FADE_IN_OPTIONS = listOf(0, 5, 15, 30)
         const val UPCOMING_NOTIFY_LEAD_MILLIS = 15 * 60 * 1000L
     }
 }
+
+/** A user-imported ringtone kept in the local library (persisted SAF URI or app-private copy). */
+data class CustomRingtone(
+    val id: Long,
+    val name: String,
+    val uri: String,
+)
 
 /** A named, saved countdown preset (e.g. 刷牙 2 分钟). */
 data class TimerPreset(

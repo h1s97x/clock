@@ -3,6 +3,7 @@ package com.zenkit.clock.data
 import com.zenkit.clock.domain.time.Alarm
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.CountdownTimer
+import com.zenkit.clock.domain.time.CustomRingtone
 import com.zenkit.clock.domain.time.HolidayCalendar
 import com.zenkit.clock.domain.time.HolidayDataFormat
 import com.zenkit.clock.domain.time.StopwatchState
@@ -81,7 +82,15 @@ class ClockRepository(
         store.putString(KEY_CUSTOM_RINGTONE_NAME, name?.trim().orEmpty())
     }
 
-    /** Persisted Storage Access Framework URI of the user-picked custom ringtone, if any. */
+    /** User-imported custom ringtone library (at most 8 entries, kept in StateCodec v1 lines). */
+    fun loadCustomRingtones(): List<CustomRingtone> =
+        StateCodec.decodeCustomRingtones(store.getString(KEY_CUSTOM_RINGTONES))
+
+    fun saveCustomRingtones(ringtones: List<CustomRingtone>) {
+        store.putString(KEY_CUSTOM_RINGTONES, StateCodec.encodeCustomRingtones(ringtones))
+    }
+
+    /** Persisted Storage Access Framework URI of the active single-slot custom ringtone, if any. */
     fun loadCustomRingtoneUri(): String? =
         store.getString(KEY_CUSTOM_RINGTONE_URI)?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -136,6 +145,7 @@ class ClockRepository(
         const val KEY_CUSTOM_HOLIDAY_NAME = "custom_holiday_name"
         const val KEY_CUSTOM_RINGTONE_NAME = "custom_ringtone_name"
         const val KEY_CUSTOM_RINGTONE_URI = "custom_ringtone_uri"
+        const val KEY_CUSTOM_RINGTONES = "custom_ringtones"
         const val KEY_SYSTEM_RINGTONE_URI = "system_ringtone_uri"
         const val KEY_SYSTEM_RINGTONE_NAME = "system_ringtone_name"
         const val KEY_WORLD_ZONES = "world_zone_ids"

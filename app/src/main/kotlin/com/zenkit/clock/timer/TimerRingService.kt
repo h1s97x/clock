@@ -83,7 +83,7 @@ class TimerRingService : Service() {
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        val created = AlarmRingtonePlayer.create(this, settings.defaultRingtone, attributes)
+        val created = AlarmRingtonePlayer.create(this, settings.defaultRingtone, attributes = attributes)
         player = created
         if (created != null) {
             runCatching {

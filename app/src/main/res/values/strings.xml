@@ -191,10 +191,12 @@
     <string name="alarm_ringtone_import_hint">支持 MP3、M4A、WAV、OGG 等音频格式</string>
     <string name="alarm_ringtone_remove_custom">删除自定义铃声</string>
     <string name="alarm_ringtone_import_success">已导入自定义铃声</string>
-    <string name="alarm_ringtone_import_failed">导入失败，请检查所选音频文件</string>
+    <string name="alarm_ringtone_import_failed">导入失败，请检查所选音频文件（最多保留 8 个自定义铃声）</string>
+    <string name="alarm_ringtone_random">随机铃声</string>
     <string name="alarm_vibrate_dialog_title">振动方式</string>
     <string name="alarm_vibrate_default">默认</string>
     <string name="alarm_vibrate_strong">强</string>
+    <string name="alarm_vibrate_rapid">急促</string>
     <string name="alarm_vibrate_off">关闭</string>
     <string name="alarm_setting_wake_mission">起床任务</string>
     <string name="alarm_wake_mission_dialog_title">起床任务</string>
@@ -246,6 +248,9 @@
     <string name="settings_upcoming_notify_desc">响铃前 15 分钟在通知栏提醒</string>
     <string name="settings_fade_in">铃声渐响</string>
     <string name="settings_fade_in_desc">响铃时音量逐渐增大到设定音量</string>
+    <string name="settings_fade_in_duration">渐响时长</string>
+    <string name="settings_fade_in_option">%1$d 秒</string>
+    <string name="settings_fade_in_off">关闭</string>
     <string name="settings_permissions">权限与后台运行</string>
     <string name="settings_permissions_summary">通知、精确闹钟、电池优化与自启动</string>
     <string name="settings_permissions_notification">通知权限</string>

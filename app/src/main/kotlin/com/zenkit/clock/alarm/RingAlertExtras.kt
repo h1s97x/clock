@@ -5,6 +5,7 @@ import android.content.Intent
 import com.zenkit.clock.domain.time.AlarmRingtone
 import com.zenkit.clock.domain.time.RingAlert
 import com.zenkit.clock.domain.time.VibrateMode
+import com.zenkit.clock.domain.time.WakeMissionType
 
 /** Packs / unpacks a [RingAlert] into Intent extras (shared by the snooze broadcast and the ring activity). */
 object RingAlertExtras {
@@ -17,6 +18,7 @@ object RingAlertExtras {
     const val EXTRA_SNOOZE_ENABLED = "extra_alert_snooze_enabled"
     const val EXTRA_SNOOZE_INTERVAL = "extra_alert_snooze_interval"
     const val EXTRA_SNOOZE_REMAINING = "extra_alert_snooze_remaining"
+    const val EXTRA_WAKE_MISSION = "extra_alert_wake_mission"
 
     fun write(intent: Intent, alert: RingAlert): Intent = intent.apply {
         putExtra(EXTRA_ALARM_ID, alert.alarmId)
@@ -28,6 +30,7 @@ object RingAlertExtras {
         putExtra(EXTRA_SNOOZE_ENABLED, alert.snoozeEnabled)
         putExtra(EXTRA_SNOOZE_INTERVAL, alert.snoozeIntervalMinutes)
         putExtra(EXTRA_SNOOZE_REMAINING, alert.snoozeRemaining)
+        putExtra(EXTRA_WAKE_MISSION, alert.wakeMission.key)
     }
 
     fun read(intent: Intent?): RingAlert? {
@@ -43,6 +46,7 @@ object RingAlertExtras {
             snoozeEnabled = intent.getBooleanExtra(EXTRA_SNOOZE_ENABLED, false),
             snoozeIntervalMinutes = intent.getIntExtra(EXTRA_SNOOZE_INTERVAL, 5).coerceIn(1, 30),
             snoozeRemaining = intent.getIntExtra(EXTRA_SNOOZE_REMAINING, 0).coerceAtLeast(0),
+            wakeMission = WakeMissionType.fromKey(intent.getStringExtra(EXTRA_WAKE_MISSION)),
         )
     }
 

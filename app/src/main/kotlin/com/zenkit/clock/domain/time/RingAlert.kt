@@ -15,6 +15,7 @@ data class RingAlert(
     val snoozeIntervalMinutes: Int,
     /** How many snoozes are still allowed after the current ring. */
     val snoozeRemaining: Int,
+    val wakeMission: WakeMissionType = WakeMissionType.NONE,
 ) {
     fun canSnooze(): Boolean = snoozeEnabled && snoozeRemaining > 0
 
@@ -35,6 +36,7 @@ data class RingAlert(
             snoozeEnabled = alarm.snoozeEnabled,
             snoozeIntervalMinutes = alarm.snoozeIntervalMinutes,
             snoozeRemaining = if (alarm.snoozeEnabled) alarm.snoozeMaxCount else 0,
+            wakeMission = alarm.wakeMission,
         )
     }
 }

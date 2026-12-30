@@ -55,6 +55,8 @@ data class Alarm(
     val snoozeEnabled: Boolean = true,
     val snoozeIntervalMinutes: Int = 5,
     val snoozeMaxCount: Int = 3,
+    /** Offline anti-snooze mission that must be completed before dismissing the ring page. */
+    val wakeMission: WakeMissionType = WakeMissionType.NONE,
 )
 
 object Alarms {

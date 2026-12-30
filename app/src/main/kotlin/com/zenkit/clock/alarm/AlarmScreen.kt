@@ -101,6 +101,7 @@ import com.zenkit.clock.domain.time.SchedulePattern
 import com.zenkit.clock.domain.time.ScheduleRule
 import com.zenkit.clock.domain.time.TimeFormat
 import com.zenkit.clock.domain.time.VibrateMode
+import com.zenkit.clock.domain.time.WakeMissionType
 import com.zenkit.clock.navigation.LocalClockNavHidden
 import com.zenkit.clock.ui.ActionIcon
 import com.zenkit.clock.ui.ActionIconType
@@ -147,6 +148,7 @@ private enum class AlarmDialog {
     VIBRATE,
     SNOOZE_INTERVAL,
     SNOOZE_COUNT,
+    WAKE_MISSION,
     ALTERNATING_START,
     SHIFT_CYCLE,
 }
@@ -735,6 +737,7 @@ private fun AlarmEditPage(
     var snoozeEnabled by rememberSaveable { mutableStateOf(initial.snoozeEnabled) }
     var snoozeInterval by rememberSaveable { mutableIntStateOf(initial.snoozeIntervalMinutes) }
     var snoozeCount by rememberSaveable { mutableIntStateOf(initial.snoozeMaxCount) }
+    var wakeMission by rememberSaveable { mutableStateOf(initial.wakeMission) }
     var dialog by remember { mutableStateOf<AlarmDialog?>(null) }
     var systemPicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -1212,6 +1215,12 @@ private fun AlarmEditPage(
                     )
                     RowDivider()
                     SettingsRow(
+                        title = stringResource(R.string.alarm_setting_wake_mission),
+                        value = wakeMissionLabel(wakeMission),
+                        onClick = { dialog = AlarmDialog.WAKE_MISSION },
+                    )
+                    RowDivider()
+                    SettingsRow(
                         title = stringResource(R.string.alarm_setting_snooze),
                         subtitle = stringResource(R.string.alarm_snooze_desc),
                         trailing = {
@@ -1260,6 +1269,7 @@ private fun AlarmEditPage(
                             snoozeEnabled = snoozeEnabled,
                             snoozeIntervalMinutes = snoozeInterval,
                             snoozeMaxCount = snoozeCount,
+                            wakeMission = wakeMission,
                         ),
                     )
                 },
@@ -1332,6 +1342,18 @@ private fun AlarmEditPage(
             },
             onSelect = { index ->
                 vibrate = VibrateMode.entries[index]
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
+        AlarmDialog.WAKE_MISSION -> ChoiceDialog(
+            title = stringResource(R.string.alarm_wake_mission_dialog_title),
+            options = WakeMissionType.entries.map { option ->
+                ChoiceOption(label = wakeMissionLabel(option), selected = option == wakeMission)
+            },
+            onSelect = { index ->
+                wakeMission = WakeMissionType.entries[index]
                 dialog = null
             },
             onDismiss = { dialog = null },
@@ -1963,6 +1985,17 @@ private fun vibrateLabel(mode: VibrateMode): String = stringResource(
         VibrateMode.DEFAULT -> R.string.alarm_vibrate_default
         VibrateMode.STRONG -> R.string.alarm_vibrate_strong
         VibrateMode.OFF -> R.string.alarm_vibrate_off
+    },
+)
+
+@Composable
+private fun wakeMissionLabel(type: WakeMissionType): String = stringResource(
+    when (type) {
+        WakeMissionType.NONE -> R.string.alarm_wake_mission_none
+        WakeMissionType.MATH_EASY -> R.string.alarm_wake_mission_math_easy
+        WakeMissionType.MATH_MEDIUM -> R.string.alarm_wake_mission_math_medium
+        WakeMissionType.MATH_HARD -> R.string.alarm_wake_mission_math_hard
+        WakeMissionType.TYPING -> R.string.alarm_wake_mission_typing
     },
 )
 

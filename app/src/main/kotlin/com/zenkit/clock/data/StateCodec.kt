@@ -10,6 +10,7 @@ import com.zenkit.clock.domain.time.ScheduleRule
 import com.zenkit.clock.domain.time.StopwatchState
 import com.zenkit.clock.domain.time.TimerPreset
 import com.zenkit.clock.domain.time.VibrateMode
+import com.zenkit.clock.domain.time.WakeMissionType
 import java.time.DayOfWeek
 
 /**
@@ -24,6 +25,7 @@ object StateCodec {
     private const val TIMER_VERSION = "2"
     private const val ALARM_VERSION = "2"
     private const val ALARM_VERSION_V3 = "3"
+    private const val ALARM_VERSION_V4 = "4"
     private const val PRESET_VERSION = "1"
     private const val SETTINGS_VERSION = "1"
 
@@ -154,14 +156,14 @@ object StateCodec {
     }
 
     /**
-     * v3 alarm line (trailing rule and one-off skip are optional when decoding):
-     * `3|id|hour|minute|label|mask|enabled|skipHolidays|ringtone|vibrate|snoozeEnabled|snoozeInterval|snoozeCount|rule|skipNextEpochDay`
-     * v2 lines (`2|...` without rule) and v1 MVP lines (`1|id|hour|minute|label|mask|enabled`) are
-     * still accepted; missing rule fields fall back to the legacy weekly rule.
+     * v4 alarm line: `4|id|hour|minute|label|mask|enabled|skipHolidays|ringtone|vibrate|snoozeEnabled|snoozeInterval|snoozeCount|rule|skipNextEpochDay|wakeMission`
+     * v3 lines (trailing rule and one-off skip optional while decoding), v2 lines (`2|...` without rule) and
+     * v1 MVP lines (`1|id|hour|minute|label|mask|enabled`) are still accepted; missing rule fields fall back
+     * to the legacy weekly rule, missing wakeMission falls back to [WakeMissionType.NONE].
      */
     fun encodeAlarms(alarms: List<Alarm>): String = alarms.joinToString(LIST_SEP) { alarm ->
         listOf(
-            ALARM_VERSION_V3,
+            ALARM_VERSION_V4,
             alarm.id.toString(),
             alarm.hour.coerceIn(0, 23).toString(),
             alarm.minute.coerceIn(0, 59).toString(),
@@ -176,6 +178,7 @@ object StateCodec {
             alarm.snoozeMaxCount.coerceIn(1, 10).toString(),
             alarm.rule.normalized().encode(),
             alarm.skipNextEpochDay?.toString().orEmpty(),
+            alarm.wakeMission.key,
         ).joinToString(FIELD_SEP)
     }
 
@@ -186,7 +189,8 @@ object StateCodec {
             runCatching {
                 val fields = line.split(FIELD_SEP)
                 val version = fields.firstOrNull()
-                val supported = version == VERSION || version == ALARM_VERSION || version == ALARM_VERSION_V3
+                val isRuleVersion = version == ALARM_VERSION_V3 || version == ALARM_VERSION_V4
+                val supported = version == VERSION || version == ALARM_VERSION || isRuleVersion
                 if (fields.size < 7 || !supported) return@mapNotNull null
                 val id = fields[1].toLongOrNull() ?: return@mapNotNull null
                 val hour = fields[2].toIntOrNull()?.coerceIn(0, 23) ?: return@mapNotNull null
@@ -194,9 +198,9 @@ object StateCodec {
                 val label = unescape(fields[4])
                 val mask = fields[5].toIntOrNull() ?: 0
                 val enabled = fields[6] == "1"
-                if (version == ALARM_VERSION_V3 && fields.size < 14) return@mapNotNull null
+                if (isRuleVersion && fields.size < 14) return@mapNotNull null
                 if (version != VERSION && fields.size >= 13) {
-                    val rule = if (version == ALARM_VERSION_V3 && fields.size >= 14) {
+                    val rule = if (isRuleVersion && fields.size >= 14) {
                         ScheduleRule.decode(fields[13])
                     } else {
                         ScheduleRule()
@@ -216,6 +220,11 @@ object StateCodec {
                         snoozeMaxCount = fields[12].toIntOrNull()?.coerceIn(1, 10) ?: 3,
                         rule = rule,
                         skipNextEpochDay = fields.getOrNull(14)?.toLongOrNull(),
+                        wakeMission = if (version == ALARM_VERSION_V4) {
+                            WakeMissionType.fromKey(fields.getOrNull(15))
+                        } else {
+                            WakeMissionType.NONE
+                        },
                     )
                 } else {
                     Alarm(

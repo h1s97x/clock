@@ -40,8 +40,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +64,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -70,11 +75,14 @@ import com.zenkit.clock.R
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.FlipDetector
+import com.zenkit.clock.domain.time.MissionChallenge
 import com.zenkit.clock.domain.time.RingAlert
 import com.zenkit.clock.domain.time.RingSwipe
 import com.zenkit.clock.domain.time.RingSwipeAction
 import com.zenkit.clock.domain.time.ShakeDetector
 import com.zenkit.clock.domain.time.TimeFormat
+import com.zenkit.clock.domain.time.WakeMission
+import com.zenkit.clock.domain.time.WakeMissionType
 import com.zenkit.clock.ui.ClockMotion
 import com.zenkit.clock.ui.PrimaryActionButton
 import com.zenkit.clock.ui.SecondaryActionButton
@@ -117,6 +125,9 @@ class RingActivity : ComponentActivity() {
     private var settings: ClockSettings = ClockSettings()
 
     private var currentAlert by mutableStateOf<RingAlert?>(null)
+    private var missionChallenge by mutableStateOf<MissionChallenge?>(null)
+    private var missionInput by mutableStateOf("")
+    private var missionError by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -144,8 +155,17 @@ class RingActivity : ComponentActivity() {
                     RingScreen(
                         alert = shown,
                         dismissMode = settings.dismissMode,
+                        missionChallenge = missionChallenge,
+                        missionInput = missionInput,
+                        missionError = missionError,
+                        onMissionInputChange = { value ->
+                            missionInput = value.take(40)
+                            if (missionError) missionError = false
+                        },
+                        onMissionSubmit = ::submitMission,
+                        onMissionCancel = ::cancelMission,
                         onSnooze = ::snooze,
-                        onDismiss = ::dismiss,
+                        onDismiss = ::requestDismiss,
                     )
                 } else {
                     Box(modifier = Modifier.fillMaxSize())
@@ -162,6 +182,7 @@ class RingActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val alert = RingAlertExtras.read(intent) ?: return
+        resetMission()
         currentAlert = alert
         AlarmRingService.start(this, alert)
         startGestureDetection()
@@ -180,10 +201,12 @@ class RingActivity : ComponentActivity() {
                 when {
                     active != null -> {
                         sawActive = true
+                        if (currentAlert?.alarmId != active.alarmId) resetMission()
                         currentAlert = active
                     }
 
                     sawActive -> {
+                        resetMission()
                         currentAlert = null
                         if (!isFinishing) finish()
                     }
@@ -201,7 +224,7 @@ class RingActivity : ComponentActivity() {
                     event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
                 )
         ) {
-            dismiss()
+            requestDismiss()
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -236,7 +259,7 @@ class RingActivity : ComponentActivity() {
                     flipDetector?.onSample(event.values[0], event.values[1], event.values[2], timestampMillis) == true
                 if (triggered) {
                     handler.post {
-                        if (currentAlert != null) dismiss()
+                        if (currentAlert != null) requestDismiss()
                     }
                 }
             }
@@ -256,11 +279,50 @@ class RingActivity : ComponentActivity() {
     }
 
     private fun snooze() {
+        resetMission()
         AlarmRingService.snooze(this)
         finishRing()
     }
 
+    /** Gate for every dismiss path (button, swipe, volume key, shake, flip): missions must be solved first. */
+    private fun requestDismiss() {
+        val alert = currentAlert ?: return
+        if (alert.wakeMission == WakeMissionType.NONE) {
+            dismiss()
+            return
+        }
+        if (missionChallenge == null) {
+            val challenge = WakeMission.generate(alert.wakeMission)
+            if (challenge == null) {
+                dismiss()
+            } else {
+                missionInput = ""
+                missionError = false
+                missionChallenge = challenge
+            }
+        }
+    }
+
+    private fun submitMission() {
+        val challenge = missionChallenge ?: return
+        if (WakeMission.check(challenge, missionInput)) {
+            resetMission()
+            dismiss()
+        } else {
+            missionError = true
+        }
+    }
+
+    private fun cancelMission() = resetMission()
+
+    private fun resetMission() {
+        missionChallenge = null
+        missionInput = ""
+        missionError = false
+    }
+
     private fun dismiss() {
+        resetMission()
         AlarmRingService.dismiss(this)
         finishRing()
     }
@@ -280,6 +342,12 @@ class RingActivity : ComponentActivity() {
 fun RingScreen(
     alert: RingAlert,
     dismissMode: DismissMode,
+    missionChallenge: MissionChallenge?,
+    missionInput: String,
+    missionError: Boolean,
+    onMissionInputChange: (String) -> Unit,
+    onMissionSubmit: () -> Unit,
+    onMissionCancel: () -> Unit,
     onSnooze: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -524,9 +592,87 @@ fun RingScreen(
                             color = mutedContentColor(),
                         )
                     }
+                    if (alert.wakeMission != WakeMissionType.NONE) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.alarm_ring_mission_required),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = colors.primary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(36.dp))
         }
+    }
+
+    if (missionChallenge != null) {
+        val typing = missionChallenge.type == WakeMissionType.TYPING
+        AlertDialog(
+            onDismissRequest = onMissionCancel,
+            title = { Text(text = stringResource(R.string.alarm_ring_mission_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.alarm_ring_mission_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedContentColor(),
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = missionChallenge.prompt,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = missionInput,
+                        onValueChange = onMissionInputChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        isError = missionError,
+                        placeholder = {
+                            Text(
+                                stringResource(
+                                    if (typing) {
+                                        R.string.alarm_ring_mission_typing_placeholder
+                                    } else {
+                                        R.string.alarm_ring_mission_math_placeholder
+                                    },
+                                ),
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (typing) KeyboardType.Text else KeyboardType.Number,
+                        ),
+                    )
+                    if (missionError) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.alarm_ring_mission_wrong),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onMissionSubmit) {
+                    Text(text = stringResource(R.string.alarm_ring_mission_submit))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onMissionCancel) {
+                    Text(text = stringResource(R.string.alarm_ring_mission_cancel))
+                }
+            },
+        )
     }
 }

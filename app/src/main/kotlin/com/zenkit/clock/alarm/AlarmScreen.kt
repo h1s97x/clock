@@ -102,6 +102,7 @@ import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.CustomRingtone
 import com.zenkit.clock.domain.time.DismissMode
+import com.zenkit.clock.domain.time.FontScale
 import com.zenkit.clock.domain.time.HolidayDataInfo
 import com.zenkit.clock.domain.time.SchedulePattern
 import com.zenkit.clock.domain.time.ScheduleRule
@@ -164,7 +165,7 @@ private enum class AlarmDialog {
     DATE_OVERRIDES,
 }
 
-private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, FADE_IN, THEME_MODE, HOLIDAYS, PERMISSIONS, ABOUT, PRIVACY }
+private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, FADE_IN, THEME_MODE, FONT_SCALE, HOLIDAYS, PERMISSIONS, ABOUT, PRIVACY }
 
 private sealed interface AlarmPage {
     data object List : AlarmPage
@@ -2269,6 +2270,14 @@ private fun themeModeName(mode: ThemeMode): String = when (mode) {
 }
 
 @Composable
+private fun fontScaleName(mode: FontScale): String = when (mode) {
+    FontScale.SYSTEM -> stringResource(R.string.settings_font_scale_system)
+    FontScale.STANDARD -> stringResource(R.string.settings_font_scale_standard)
+    FontScale.LARGE -> stringResource(R.string.settings_font_scale_large)
+    FontScale.XLARGE -> stringResource(R.string.settings_font_scale_xlarge)
+}
+
+@Composable
 private fun fadeInLabel(settings: ClockSettings): String {
     val seconds = currentFadeSeconds(settings)
     return if (seconds == 0) {
@@ -2376,6 +2385,13 @@ private fun AlarmSettingsPage(
                             subtitle = stringResource(R.string.settings_theme_desc),
                             value = themeModeName(settings.themeMode),
                             onClick = { dialog = SettingsDialog.THEME_MODE },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_font_scale),
+                            subtitle = stringResource(R.string.settings_font_scale_desc),
+                            value = fontScaleName(settings.fontScale),
+                            onClick = { dialog = SettingsDialog.FONT_SCALE },
                         )
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             RowDivider()
@@ -2614,6 +2630,18 @@ private fun AlarmSettingsPage(
             },
             onSelect = { index ->
                 onUpdate(settings.copy(themeMode = ThemeMode.entries[index]))
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
+        SettingsDialog.FONT_SCALE -> ChoiceDialog(
+            title = stringResource(R.string.settings_font_scale),
+            options = FontScale.entries.map { mode ->
+                ChoiceOption(label = fontScaleName(mode), selected = mode == settings.fontScale)
+            },
+            onSelect = { index ->
+                onUpdate(settings.copy(fontScale = FontScale.entries[index]))
                 dialog = null
             },
             onDismiss = { dialog = null },

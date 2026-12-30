@@ -38,6 +38,33 @@ class ThemeSettingsTest {
     }
 
     @Test
+    fun `font scale resolves presets or falls back to the system scale and round trips in settings`() {
+        assertEquals(FontScale.SYSTEM, FontScale.fromKey(null))
+        assertEquals(FontScale.SYSTEM, FontScale.fromKey("huge"))
+        FontScale.entries.forEach { mode -> assertEquals(mode, FontScale.fromKey(mode.key)) }
+        assertEquals(1.25f, FontScale.resolve(FontScale.SYSTEM, 1.25f))
+        assertEquals(1.0f, FontScale.resolve(FontScale.STANDARD, 1.25f))
+        assertEquals(1.15f, FontScale.resolve(FontScale.LARGE, 0.85f))
+        assertEquals(1.3f, FontScale.resolve(FontScale.XLARGE, 1.0f))
+
+        val custom = ClockSettings(fontScale = FontScale.XLARGE)
+        assertEquals(custom, StateCodec.decodeSettings(StateCodec.encodeSettings(custom)))
+
+        val legacyTenFields = StateCodec.decodeSettings(
+            StateCodec.encodeSettings(ClockSettings(themeMode = ThemeMode.DARK, pureBlack = true))
+                .split("|")
+                .dropLast(1)
+                .joinToString("|"),
+        )
+        assertEquals(ThemeMode.DARK, legacyTenFields.themeMode)
+        assertTrue(legacyTenFields.pureBlack)
+        assertEquals(FontScale.SYSTEM, legacyTenFields.fontScale)
+
+        val unknown = StateCodec.decodeSettings("1|5|button|morning|1|1|15|dark|0|0|giant")
+        assertEquals(FontScale.SYSTEM, unknown.fontScale)
+    }
+
+    @Test
     fun `repository exposes settings changes including backup restore`() {
         val repository = ClockRepository(InMemoryKeyValueStore())
         val updated = ClockSettings(themeMode = ThemeMode.LIGHT, pureBlack = true)

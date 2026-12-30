@@ -9,11 +9,15 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.zenkit.clock.domain.time.FontScale
 import com.zenkit.clock.domain.time.ThemeMode
 import com.zenkit.clock.navigation.ClockApp
 import com.zenkit.clock.navigation.ClockTab
@@ -30,24 +34,30 @@ class MainActivity : ComponentActivity() {
         val repository = (application as ClockApplication).container.repository
         setContent {
             val settings by repository.settings.collectAsState()
+            val baseDensity = LocalDensity.current
+            val fontScale = FontScale.resolve(settings.fontScale, baseDensity.fontScale)
             val darkTheme = when (settings.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            ClockTheme(
-                darkTheme = darkTheme,
-                dynamicColor = settings.dynamicColor,
-                pureBlack = settings.pureBlack,
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale),
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
+                ClockTheme(
+                    darkTheme = darkTheme,
+                    dynamicColor = settings.dynamicColor,
+                    pureBlack = settings.pureBlack,
                 ) {
-                    ClockApp(
-                        selectedTab = ClockTab.entries.getOrElse(selectedTabOrdinal) { ClockTab.ALARM },
-                        onTabSelected = { selectedTabOrdinal = it.ordinal },
-                    )
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        ClockApp(
+                            selectedTab = ClockTab.entries.getOrElse(selectedTabOrdinal) { ClockTab.ALARM },
+                            onTabSelected = { selectedTabOrdinal = it.ordinal },
+                        )
+                    }
                 }
             }
         }

@@ -27,6 +27,23 @@ enum class ThemeMode(val key: String) {
     }
 }
 
+/** In-app text size scale; [SYSTEM] follows the system font scale setting. */
+enum class FontScale(val key: String, val scale: Float?) {
+    SYSTEM("system", null),
+    STANDARD("standard", 1.0f),
+    LARGE("large", 1.15f),
+    XLARGE("xlarge", 1.3f),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): FontScale =
+            entries.firstOrNull { it.key == key } ?: SYSTEM
+
+        /** Resolves the font scale applied on top of the device density. */
+        fun resolve(mode: FontScale, systemFontScale: Float): Float = mode.scale ?: systemFontScale
+    }
+}
+
 data class ClockSettings(
     /** How long the alarm keeps ringing before stopping on its own, in minutes. */
     val ringDurationMinutes: Int = 5,
@@ -44,6 +61,8 @@ data class ClockSettings(
     val dynamicColor: Boolean = false,
     /** Use true black surfaces in dark mode (OLED friendly). */
     val pureBlack: Boolean = false,
+    /** In-app text size preset; [FontScale.SYSTEM] follows the system font scale. */
+    val fontScale: FontScale = FontScale.SYSTEM,
 ) {
     companion object {
         val RING_DURATION_OPTIONS = listOf(1, 3, 5, 10)

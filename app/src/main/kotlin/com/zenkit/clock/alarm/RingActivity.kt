@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -62,10 +63,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +78,7 @@ import com.zenkit.clock.R
 import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.FlipDetector
+import com.zenkit.clock.domain.time.FontScale
 import com.zenkit.clock.domain.time.MissionChallenge
 import com.zenkit.clock.domain.time.RingAlert
 import com.zenkit.clock.domain.time.RingSwipe
@@ -150,26 +154,32 @@ class RingActivity : ComponentActivity() {
         settings = container?.repository?.loadSettings() ?: ClockSettings()
         currentAlert = alert
         setContent {
-            ClockTheme {
-                val shown = currentAlert
-                if (shown != null) {
-                    RingScreen(
-                        alert = shown,
-                        dismissMode = settings.dismissMode,
-                        missionChallenge = missionChallenge,
-                        missionInput = missionInput,
-                        missionError = missionError,
-                        onMissionInputChange = { value ->
-                            missionInput = value.take(40)
-                            if (missionError) missionError = false
-                        },
-                        onMissionSubmit = ::submitMission,
-                        onMissionCancel = ::cancelMission,
-                        onSnooze = ::snooze,
-                        onDismiss = ::requestDismiss,
-                    )
-                } else {
-                    Box(modifier = Modifier.fillMaxSize())
+            val baseDensity = LocalDensity.current
+            val fontScale = FontScale.resolve(settings.fontScale, baseDensity.fontScale)
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale),
+            ) {
+                ClockTheme {
+                    val shown = currentAlert
+                    if (shown != null) {
+                        RingScreen(
+                            alert = shown,
+                            dismissMode = settings.dismissMode,
+                            missionChallenge = missionChallenge,
+                            missionInput = missionInput,
+                            missionError = missionError,
+                            onMissionInputChange = { value ->
+                                missionInput = value.take(40)
+                                if (missionError) missionError = false
+                            },
+                            onMissionSubmit = ::submitMission,
+                            onMissionCancel = ::cancelMission,
+                            onSnooze = ::snooze,
+                            onDismiss = ::requestDismiss,
+                        )
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize())
+                    }
                 }
             }
         }

@@ -7,6 +7,7 @@ import com.zenkit.clock.domain.time.CountdownState
 import com.zenkit.clock.domain.time.CountdownTimer
 import com.zenkit.clock.domain.time.CustomRingtone
 import com.zenkit.clock.domain.time.DismissMode
+import com.zenkit.clock.domain.time.FontScale
 import com.zenkit.clock.domain.time.ScheduleRule
 import com.zenkit.clock.domain.time.StopwatchState
 import com.zenkit.clock.domain.time.ThemeMode
@@ -304,7 +305,10 @@ object StateCodec {
         }.distinctBy { it.id }
     }
 
-    /** Settings line: `1|ringDurationMinutes|dismissKey|defaultRingtoneKey|upcomingNotify|fadeIn|fadeInSeconds|themeKey|dynamicColor|pureBlack`. */
+    /**
+     * Settings line: `1|ringDurationMinutes|dismissKey|defaultRingtoneKey|upcomingNotify|fadeIn|
+     * fadeInSeconds|themeKey|dynamicColor|pureBlack|fontScaleKey`.
+     */
     fun encodeSettings(settings: ClockSettings): String = listOf(
         SETTINGS_VERSION,
         settings.ringDurationMinutes.toString(),
@@ -316,6 +320,7 @@ object StateCodec {
         settings.themeMode.key,
         if (settings.dynamicColor) "1" else "0",
         if (settings.pureBlack) "1" else "0",
+        settings.fontScale.key,
     ).joinToString(FIELD_SEP)
 
     fun decodeSettings(raw: String?): ClockSettings {
@@ -339,6 +344,7 @@ object StateCodec {
                 themeMode = ThemeMode.fromKey(fields.getOrNull(7)),
                 dynamicColor = fields.getOrNull(8) == "1",
                 pureBlack = fields.getOrNull(9) == "1",
+                fontScale = FontScale.fromKey(fields.getOrNull(10)),
             )
         }.getOrDefault(ClockSettings())
     }

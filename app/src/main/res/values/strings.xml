@@ -282,6 +282,12 @@
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_dark">深色</string>
+    <string name="settings_font_scale">字体大小</string>
+    <string name="settings_font_scale_desc">跟随系统，或使用更大字号</string>
+    <string name="settings_font_scale_system">跟随系统</string>
+    <string name="settings_font_scale_standard">标准</string>
+    <string name="settings_font_scale_large">大</string>
+    <string name="settings_font_scale_xlarge">特大</string>
     <string name="settings_dynamic_color">动态取色</string>
     <string name="settings_dynamic_color_desc">使用系统壁纸配色（Android 12 及以上）</string>
     <string name="settings_pure_black">纯黑主题</string>

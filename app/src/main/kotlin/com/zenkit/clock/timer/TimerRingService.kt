@@ -140,8 +140,8 @@ class TimerRingService : Service() {
     }
 
     private fun stopRingingAndSelf() {
-        stopPlaybackOnly()
         val timerId = ringingTimerId
+        stopPlaybackOnly()
         if (timerId != null) TimerNotifier.cancelRing(this, timerId)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()

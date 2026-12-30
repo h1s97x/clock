@@ -200,6 +200,13 @@
     <string name="alarm_ring_volume_hint">按音量键也可关闭闹钟</string>
     <string name="alarm_ring_shake_hint">摇动手机也可关闭闹钟</string>
     <string name="alarm_ring_flip_hint">翻转手机也可关闭闹钟</string>
+    <string name="alarm_ring_swipe_hint_both">左滑稍后提醒，右滑关闭</string>
+    <string name="alarm_ring_swipe_hint_dismiss">右滑关闭闹钟</string>
+    <string name="alarm_ring_swipe_release_snooze">松手稍后提醒</string>
+    <string name="alarm_ring_swipe_release_dismiss">松手关闭闹钟</string>
+    <string name="alarm_skip_next">跳过下一次</string>
+    <string name="alarm_skip_next_done">已跳过 %1$s</string>
+    <string name="alarm_skip_next_undo">撤销</string>
     <string name="alarm_ring_label_default">闹钟</string>
     <string name="alarm_settings_title">闹钟设置</string>
     <string name="settings_section_alarm">响铃</string>

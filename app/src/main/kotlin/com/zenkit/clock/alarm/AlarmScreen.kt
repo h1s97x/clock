@@ -28,6 +28,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -134,6 +135,7 @@ import com.zenkit.clock.ui.theme.ClockPillShape
 import com.zenkit.clock.ui.theme.ClockSmallShape
 import com.zenkit.clock.widget.ClockWidgetProvider
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
@@ -304,6 +306,8 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                 onEdit = { editingId = it.id },
                 onAdd = { creating = true },
                 onOpenSettings = { showSettings = true },
+                onSkipNext = { viewModel.skipNext(it) },
+                onClearSkipNext = { viewModel.clearSkipNext(it) },
             )
 
             AlarmPage.Create -> {
@@ -392,6 +396,8 @@ private fun AlarmListPage(
     onEdit: (Alarm) -> Unit,
     onAdd: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSkipNext: (Alarm) -> Unit,
+    onClearSkipNext: (Alarm) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val settingsInteraction = remember { MutableInteractionSource() }
@@ -489,6 +495,8 @@ private fun AlarmListPage(
                             },
                             onToggle = { enabled -> onToggle(alarm, enabled) },
                             onEdit = { onEdit(alarm) },
+                            onSkipNext = { onSkipNext(alarm) },
+                            onClearSkipNext = { onClearSkipNext(alarm) },
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -514,10 +522,16 @@ private fun AlarmCard(
     nextTrigger: Long?,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
+    onSkipNext: () -> Unit,
+    onClearSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val muted = mutedContentColor()
+    val todayEpochDay = remember(nowMillis) {
+        Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+    }
+    val pendingSkipDay = alarm.skipNextEpochDay?.takeIf { it >= todayEpochDay }
     val interaction = remember { MutableInteractionSource() }
     val timeColor by animateColorAsState(
         targetValue = if (alarm.enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
@@ -596,6 +610,42 @@ private fun AlarmCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.primary,
                             maxLines = 1,
+                        )
+                    }
+                }
+                if (alarm.enabled && Alarms.isRepeating(alarm)) {
+                    Spacer(Modifier.height(2.dp))
+                    if (pendingSkipDay != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(
+                                    R.string.alarm_skip_next_done,
+                                    TimeFormat.formatShortDate(LocalDate.ofEpochDay(pendingSkipDay)),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.primary.copy(alpha = 0.86f),
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.alarm_skip_next_undo),
+                                modifier = Modifier
+                                    .clip(ClockSmallShape)
+                                    .clickable(role = Role.Button, onClick = onClearSkipNext)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.primary,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(R.string.alarm_skip_next),
+                            modifier = Modifier
+                                .clip(ClockSmallShape)
+                                .clickable(role = Role.Button, onClick = onSkipNext)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.primary,
                         )
                     }
                 }

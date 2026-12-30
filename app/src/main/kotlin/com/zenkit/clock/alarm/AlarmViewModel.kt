@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.InputStream
+import java.time.Instant
 import java.time.ZoneId
 
 class AlarmViewModel(
@@ -194,6 +195,33 @@ class AlarmViewModel(
         scheduler.cancelSnooze(alarm.id)
         if (_alarms.value.none { it.id == alarm.id }) return
         update(_alarms.value.filterNot { it.id == alarm.id })
+    }
+
+    /**
+     * Skips the next upcoming occurrence of an enabled repeating alarm once and reschedules the
+     * following one. Returns false for one-shot, disabled, unknown or already-skipped alarms.
+     */
+    fun skipNext(alarm: Alarm, nowMillis: Long = timeSource.nowMillis()): Boolean {
+        val existing = _alarms.value.firstOrNull { it.id == alarm.id } ?: return false
+        if (!existing.enabled || !Alarms.isRepeating(existing)) return false
+        val todayEpochDay = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate().toEpochDay()
+        if (existing.skipNextEpochDay?.let { it >= todayEpochDay } == true) return false
+        val next = nextTriggerOf(existing, nowMillis) ?: return false
+        val nextEpochDay = Instant.ofEpochMilli(next).atZone(zoneId).toLocalDate().toEpochDay()
+        val updated = existing.copy(skipNextEpochDay = nextEpochDay)
+        update(_alarms.value.map { if (it.id == updated.id) updated else it })
+        applySchedule(updated)
+        return true
+    }
+
+    /** Restores the skipped next occurrence of [alarm] (if any) and reschedules it. */
+    fun clearSkipNext(alarm: Alarm): Boolean {
+        val existing = _alarms.value.firstOrNull { it.id == alarm.id } ?: return false
+        if (existing.skipNextEpochDay == null) return false
+        val updated = existing.copy(skipNextEpochDay = null)
+        update(_alarms.value.map { if (it.id == updated.id) updated else it })
+        applySchedule(updated)
+        return true
     }
 
     fun updateSettings(next: ClockSettings) {

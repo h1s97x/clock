@@ -28,6 +28,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +45,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +55,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,6 +71,8 @@ import com.zenkit.clock.domain.time.ClockSettings
 import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.FlipDetector
 import com.zenkit.clock.domain.time.RingAlert
+import com.zenkit.clock.domain.time.RingSwipe
+import com.zenkit.clock.domain.time.RingSwipeAction
 import com.zenkit.clock.domain.time.ShakeDetector
 import com.zenkit.clock.domain.time.TimeFormat
 import com.zenkit.clock.ui.ClockMotion
@@ -286,6 +294,28 @@ fun RingScreen(
     val today = LocalDate.now()
     val label = alert.label.ifBlank { stringResource(R.string.alarm_ring_label_default) }
     val dateText = "${TimeFormat.formatShortDate(today)} ${TimeFormat.weekdayShort(today.dayOfWeek)}"
+    val canSnoozeNow = alert.canSnooze()
+
+    // Horizontal swipe: left = snooze (only when allowed), right = dismiss. Buttons stay for TalkBack.
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    var containerWidth by remember { mutableIntStateOf(0) }
+    val animatedDragX by animateFloatAsState(
+        targetValue = if (dragging) RingSwipe.translate(dragX, canSnoozeNow) else 0f,
+        animationSpec = tween(if (dragging) 0 else 180),
+        label = "ring-swipe-offset",
+    )
+    val dragAction = if (dragging) {
+        RingSwipe.action(dragX, 0f, containerWidth.toFloat(), canSnoozeNow)
+    } else {
+        RingSwipeAction.NONE
+    }
+    val gestureHint = when {
+        dragAction == RingSwipeAction.SNOOZE -> stringResource(R.string.alarm_ring_swipe_release_snooze)
+        dragAction == RingSwipeAction.DISMISS -> stringResource(R.string.alarm_ring_swipe_release_dismiss)
+        canSnoozeNow -> stringResource(R.string.alarm_ring_swipe_hint_both)
+        else -> stringResource(R.string.alarm_ring_swipe_hint_dismiss)
+    }
 
     // One-shot entrance: header fades, the big time pops in, the action sheet rises from the bottom.
     var entered by remember { mutableStateOf(false) }
@@ -334,6 +364,38 @@ fun RingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { containerWidth = it.width }
+            .pointerInput(alert, canSnoozeNow) {
+                val velocityTracker = VelocityTracker()
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        velocityTracker.resetTracking()
+                        dragging = true
+                        dragX = 0f
+                    },
+                    onDragEnd = {
+                        val velocityX = runCatching { velocityTracker.calculateVelocity().x }.getOrDefault(0f)
+                        val action = RingSwipe.action(dragX, velocityX, containerWidth.toFloat(), canSnoozeNow)
+                        dragging = false
+                        dragX = 0f
+                        when (action) {
+                            RingSwipeAction.SNOOZE -> onSnooze()
+                            RingSwipeAction.DISMISS -> onDismiss()
+                            RingSwipeAction.NONE -> Unit
+                        }
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        dragX = 0f
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        val width = containerWidth.toFloat()
+                        dragX = if (width > 0f) (dragX + dragAmount).coerceIn(-width, width) else dragX + dragAmount
+                    },
+                )
+            }
             .background(
                 Brush.verticalGradient(
                     listOf(
@@ -347,6 +409,7 @@ fun RingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { translationX = animatedDragX }
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 28.dp),
@@ -446,8 +509,15 @@ fun RingScreen(
                             .fillMaxWidth()
                             .height(60.dp),
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = gestureHint,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = if (dragAction != RingSwipeAction.NONE) colors.primary else mutedContentColor(),
+                        textAlign = TextAlign.Center,
+                    )
                     if (dismissHint != null) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             text = dismissHint,
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),

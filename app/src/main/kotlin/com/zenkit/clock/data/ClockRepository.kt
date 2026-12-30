@@ -140,6 +140,52 @@ class ClockRepository(
         store.putString(KEY_CUSTOM_HOLIDAY_NAME, "")
     }
 
+    /** Serializes a complete local backup of alarms, timers, world clock, settings and ringtone metadata. */
+    fun exportBackup(): String = BackupCodec.encode(
+        BackupSnapshot(
+            alarms = loadAlarms(),
+            timers = loadTimers(),
+            presets = loadPresets(),
+            worldZoneIds = loadWorldZoneIds(),
+            worldBaseZoneId = loadWorldBaseZoneId(),
+            settings = loadSettings(),
+            customRingtones = loadCustomRingtones(),
+            legacyCustomRingtoneUri = loadCustomRingtoneUri(),
+            legacyCustomRingtoneName = loadCustomRingtoneName(),
+            systemRingtoneUri = loadSystemRingtoneUri(),
+            systemRingtoneName = loadSystemRingtoneName(),
+        ),
+    )
+
+    /**
+     * Validates a backup and atomically replaces the covered keys. Returns false without writing
+     * anything when the envelope is malformed or lacks required sections.
+     */
+    fun importBackup(raw: String): Boolean {
+        val snapshot = BackupCodec.decode(raw) ?: return false
+        val zones = snapshot.worldZoneIds
+            .mapNotNull { zone -> runCatching { ZoneId.of(zone).id }.getOrNull() }
+            .distinct()
+        val baseZone = snapshot.worldBaseZoneId?.let { zone ->
+            runCatching { ZoneId.of(zone).id }.getOrNull()
+        }
+        val values = linkedMapOf(
+            KEY_ALARMS to StateCodec.encodeAlarms(snapshot.alarms),
+            KEY_TIMERS to StateCodec.encodeTimers(snapshot.timers),
+            KEY_PRESETS to StateCodec.encodePresets(snapshot.presets),
+            KEY_WORLD_ZONES to StateCodec.encodeZoneIds(zones),
+            KEY_WORLD_BASE_ZONE to baseZone.orEmpty(),
+            KEY_SETTINGS to StateCodec.encodeSettings(snapshot.settings),
+            KEY_CUSTOM_RINGTONES to StateCodec.encodeCustomRingtones(snapshot.customRingtones),
+            KEY_CUSTOM_RINGTONE_URI to snapshot.legacyCustomRingtoneUri.orEmpty(),
+            KEY_CUSTOM_RINGTONE_NAME to snapshot.legacyCustomRingtoneName.orEmpty(),
+            KEY_SYSTEM_RINGTONE_URI to snapshot.systemRingtoneUri.orEmpty(),
+            KEY_SYSTEM_RINGTONE_NAME to snapshot.systemRingtoneName.orEmpty(),
+        )
+        store.putAll(values)
+        return true
+    }
+
     companion object {
         const val KEY_CUSTOM_HOLIDAY_TEXT = "custom_holiday_text"
         const val KEY_CUSTOM_HOLIDAY_NAME = "custom_holiday_name"

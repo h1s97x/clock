@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -134,6 +135,30 @@ fun ClockApp(
     val navHidden = remember { mutableStateOf(false) }
     val stateHolder = rememberSaveableStateHolder()
 
+    val exportBackup: (Uri) -> Boolean = { uri ->
+        runCatching {
+            val raw = container.repository.exportBackup()
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(raw) } != null
+        }.getOrDefault(false)
+    }
+    val importBackup: (Uri) -> Boolean = { uri ->
+        val raw = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull()
+        if (raw == null) {
+            false
+        } else {
+            val restored = container.repository.importBackup(raw)
+            if (restored) {
+                alarmViewModel.reloadAllFromRepository()
+                timerViewModel.reloadAllFromRepository()
+                worldClockViewModel.reloadFromRepository()
+                (context.applicationContext as? ClockApplication)?.rescheduleTimers()
+            }
+            restored
+        }
+    }
+
     // A tab switch (e.g. from a notification) always restores the capsule.
     LaunchedEffect(selectedTab) { navHidden.value = false }
 
@@ -206,7 +231,11 @@ fun ClockApp(
                             .navigationBarsPadding(),
                     ) {
                         when (tab) {
-                            ClockTab.ALARM -> AlarmScreen(viewModel = alarmViewModel)
+                            ClockTab.ALARM -> AlarmScreen(
+                                viewModel = alarmViewModel,
+                                onExportBackup = exportBackup,
+                                onImportBackup = importBackup,
+                            )
                             ClockTab.WORLD_CLOCK -> WorldClockScreen(viewModel = worldClockViewModel)
                             ClockTab.STOPWATCH -> StopwatchScreen(viewModel = stopwatchViewModel)
                             ClockTab.TIMER -> TimerScreen(viewModel = timerViewModel)

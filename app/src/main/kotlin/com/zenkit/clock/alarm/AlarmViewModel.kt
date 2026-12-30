@@ -224,6 +224,22 @@ class AlarmViewModel(
         if (stored != _alarms.value) _alarms.value = stored
     }
 
+    /** Reloads all alarm-side state after a backup restore and re-arms every restored alarm. */
+    fun reloadAllFromRepository() {
+        _settings.value = repository.loadSettings()
+        _alarms.value = repository.loadAlarms()
+        _customRingtones.value = normalizeCustomRingtoneLibrary(repository.loadCustomRingtones())
+        _customRingtoneUri.value = currentCustomRingtoneUri()
+        _customRingtoneName.value = currentCustomRingtoneName()
+        _systemRingtoneUri.value = currentSystemRingtoneUri()
+        _systemRingtoneName.value = currentSystemRingtoneName()
+        syncHolidayDataFromRepository()
+        normalizeMissingCustomRingtone()
+        normalizeMissingCustomRingtoneIds()
+        normalizeMissingSystemRingtone()
+        _alarms.value.forEach { applySchedule(it) }
+    }
+
     fun toggle(alarm: Alarm, enabled: Boolean) {
         val existing = _alarms.value.firstOrNull { it.id == alarm.id } ?: return
         val updated = existing.copy(enabled = enabled)

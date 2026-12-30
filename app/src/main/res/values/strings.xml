@@ -294,6 +294,18 @@
     <string name="settings_holiday_remove_custom">恢复内置数据</string>
     <string name="settings_holiday_import_success">已导入节假日数据</string>
     <string name="settings_holiday_import_failed">导入失败，请检查文件格式是否为「YYYY-MM-DD 休 / 班」</string>
+    <string name="settings_backup_export">导出备份</string>
+    <string name="settings_backup_export_desc">闹钟、计时器、世界时钟、设置与铃声列表</string>
+    <string name="settings_backup_import">导入备份</string>
+    <string name="settings_backup_import_desc">从备份文件恢复并覆盖当前数据</string>
+    <string name="settings_backup_export_success">已导出备份</string>
+    <string name="settings_backup_export_failed">导出失败，请检查存储位置</string>
+    <string name="settings_backup_import_confirm_title">导入备份</string>
+    <string name="settings_backup_import_confirm_message">导入会覆盖当前的闹钟、计时器、世界时钟城市、计时器预设和设置。自定义铃声文件本身不包含在备份中，恢复后若原音频不可读取会自动回退。是否继续？</string>
+    <string name="settings_backup_import_success">已导入备份</string>
+    <string name="settings_backup_import_failed">导入失败，请确认文件是时钟导出的备份</string>
+    <string name="settings_backup_confirm">导入</string>
+    <string name="settings_backup_cancel">取消</string>
 
     <string name="widget_clock_label">时钟</string>
     <string name="widget_clock_description">桌面数字时钟，显示当前时间、日期与下一条闹钟</string>

@@ -10,4 +10,10 @@ class SharedPreferencesStore(
     override fun putString(key: String, value: String) {
         preferences.edit().putString(key, value).apply()
     }
+
+    override fun putAll(values: Map<String, String>) {
+        val editor = preferences.edit()
+        values.forEach { (key, value) -> editor.putString(key, value) }
+        editor.commit()
+    }
 }

@@ -61,6 +61,13 @@ class TimerViewModel(
         if (stored != _timers.value) _timers.value = stored
     }
 
+    /** Reloads timers and presets after a bulk data replacement such as backup restore. */
+    fun reloadAllFromRepository() {
+        reloadFromRepository()
+        val storedPresets = repository.loadPresets()
+        if (storedPresets != _presets.value) _presets.value = storedPresets
+    }
+
     /**
      * Advances running timers to [nowMillis] and returns the ids that just transitioned from
      * RUNNING to FINISHED during this call, so the visible screen can play its in-app alert once.

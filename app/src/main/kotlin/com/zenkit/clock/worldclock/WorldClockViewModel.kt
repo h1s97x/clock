@@ -18,6 +18,12 @@ class WorldClockViewModel(
     /** User-picked base zone for the dial and relative offsets; null means follow the system zone. */
     val baseZoneId: StateFlow<String?> = _baseZoneId.asStateFlow()
 
+    /** Reloads cities and base zone after a bulk data replacement such as backup restore. */
+    fun reloadFromRepository() {
+        _zoneIds.value = repository.loadWorldZoneIds()
+        _baseZoneId.value = repository.loadWorldBaseZoneId()
+    }
+
     /** Sets (or clears, with null/blank) the base zone; returns false for unknown IANA zone ids. */
     fun setBaseZoneId(zoneId: String?): Boolean {
         val normalized = zoneId?.trim()?.takeIf { it.isNotEmpty() }

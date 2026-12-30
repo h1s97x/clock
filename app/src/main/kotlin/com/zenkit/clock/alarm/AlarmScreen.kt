@@ -140,7 +140,9 @@ import com.zenkit.clock.widget.ClockWidgetProvider
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 
 private enum class RepeatMode { ONCE, WORKDAYS, EVERYDAY, CUSTOM, ALTERNATING_WEEK, SHIFT_CYCLE }
@@ -173,7 +175,11 @@ private const val SNOOZE_COUNT_OPTIONS = "1,2,3,5"
 private val SHIFT_CYCLE_OPTIONS = listOf(4 to 2, 4 to 3, 5 to 3, 6 to 4)
 
 @Composable
-fun AlarmScreen(viewModel: AlarmViewModel) {
+fun AlarmScreen(
+    viewModel: AlarmViewModel,
+    onExportBackup: (Uri) -> Boolean = { false },
+    onImportBackup: (Uri) -> Boolean = { false },
+) {
     val alarms by viewModel.alarms.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val customRingtoneName by viewModel.customRingtoneName.collectAsState()
@@ -397,6 +403,8 @@ fun AlarmScreen(viewModel: AlarmViewModel) {
                     onRemoveSystemRingtone = viewModel::removeSystemRingtone,
                     onImportCustomHolidays = importCustomHolidays,
                     onRemoveCustomHolidays = viewModel::removeCustomHolidays,
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
                     onUpdate = { viewModel.updateSettings(it) },
                     onBack = { showSettings = false },
                 )
@@ -2107,11 +2115,14 @@ private fun AlarmSettingsPage(
     onRemoveSystemRingtone: () -> Unit,
     onImportCustomHolidays: (Uri) -> Boolean,
     onRemoveCustomHolidays: () -> Unit,
+    onExportBackup: (Uri) -> Boolean,
+    onImportBackup: (Uri) -> Boolean,
     onUpdate: (ClockSettings) -> Unit,
     onBack: () -> Unit,
 ) {
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var systemPicker by remember { mutableStateOf(false) }
+    var pendingBackupImport by remember { mutableStateOf<Uri?>(null) }
     val context = LocalContext.current
     val ringtonePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -2139,6 +2150,31 @@ private fun AlarmSettingsPage(
     val launchHolidayImport = {
         runCatching { holidayPicker.launch(arrayOf("text/plain")) }
             .onFailure { Toast.makeText(context, R.string.settings_holiday_import_failed, Toast.LENGTH_SHORT).show() }
+    }
+    val backupExportName = remember {
+        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
+        "clock-backup-$stamp.json"
+    }
+    val backupExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            val ok = onExportBackup(uri)
+            Toast.makeText(
+                context,
+                if (ok) R.string.settings_backup_export_success else R.string.settings_backup_export_failed,
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    val launchBackupExport: () -> Unit = {
+        runCatching { backupExportPicker.launch(backupExportName) }
+            .onFailure { Toast.makeText(context, R.string.settings_backup_export_failed, Toast.LENGTH_SHORT).show() }
+    }
+    val backupImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pendingBackupImport = uri
+    }
+    val launchBackupImport: () -> Unit = {
+        runCatching { backupImportPicker.launch(arrayOf("*/*")) }
+            .onFailure { Toast.makeText(context, R.string.settings_backup_import_failed, Toast.LENGTH_SHORT).show() }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -2224,6 +2260,18 @@ private fun AlarmSettingsPage(
                                 holidayData.endYear,
                             ),
                             onClick = { dialog = SettingsDialog.HOLIDAYS },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_backup_export),
+                            subtitle = stringResource(R.string.settings_backup_export_desc),
+                            onClick = launchBackupExport,
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_backup_import),
+                            subtitle = stringResource(R.string.settings_backup_import_desc),
+                            onClick = launchBackupImport,
                         )
                         RowDivider()
                         SettingsRow(
@@ -2394,6 +2442,39 @@ private fun AlarmSettingsPage(
         )
 
         null -> Unit
+    }
+
+    val pendingBackup = pendingBackupImport
+    if (pendingBackup != null) {
+        InfoDialog(
+            title = stringResource(R.string.settings_backup_import_confirm_title),
+            content = stringResource(R.string.settings_backup_import_confirm_message),
+            onDismiss = { pendingBackupImport = null },
+            footer = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { pendingBackupImport = null }) {
+                        Text(text = stringResource(R.string.settings_backup_cancel))
+                    }
+                    TextButton(
+                        onClick = {
+                            pendingBackupImport = null
+                            val ok = onImportBackup(pendingBackup)
+                            Toast.makeText(
+                                context,
+                                if (ok) R.string.settings_backup_import_success else R.string.settings_backup_import_failed,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                    ) {
+                        Text(text = stringResource(R.string.settings_backup_confirm))
+                    }
+                }
+            },
+        )
     }
 
     if (systemPicker) {

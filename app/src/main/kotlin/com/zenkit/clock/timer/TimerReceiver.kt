@@ -4,8 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.zenkit.clock.ClockApplication
-import com.zenkit.clock.domain.time.Countdown
-import com.zenkit.clock.domain.time.CountdownState
 
 class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -14,20 +12,21 @@ class TimerReceiver : BroadcastReceiver() {
         val timerId = intent.getLongExtra(EXTRA_TIMER_ID, -1L)
         val repository = app.container.repository
         val timers = repository.loadTimers()
-        val timer = timers.firstOrNull { it.id == timerId } ?: return
-        val state = timer.state
-        if (state.status != CountdownState.Status.RUNNING) return
-        val endAt = state.endAtMillis ?: return
-        val now = System.currentTimeMillis()
-        // Clock moved backwards: re-arm for the real remaining time instead of firing early.
-        if (endAt > now + 1_000L) {
-            app.container.timerScheduler.schedule(timer.id, endAt, timer.label)
-            return
+        when (val outcome = TimerFiring.handle(timers, timerId, System.currentTimeMillis())) {
+            TimerFireOutcome.Ignored -> Unit
+            is TimerFireOutcome.ReArm -> {
+                app.container.timerScheduler.schedule(outcome.timer.id, outcome.triggerAtMillis, outcome.timer.label)
+            }
+
+            is TimerFireOutcome.Finished -> {
+                repository.saveTimers(outcome.timers)
+                // Play sound + vibration from a foreground service so completion stays audible
+                // even when POST_NOTIFICATIONS is denied; fall back to a notification if blocked.
+                if (!TimerRingService.start(context, outcome.timer)) {
+                    TimerNotifier.notifyFinished(context, outcome.timer)
+                }
+            }
         }
-        val finished = timer.copy(state = Countdown.finish(state))
-        val updated = timers.map { if (it.id == timerId) finished else it }
-        repository.saveTimers(updated)
-        TimerNotifier.notifyFinished(context, finished)
     }
 
     companion object {

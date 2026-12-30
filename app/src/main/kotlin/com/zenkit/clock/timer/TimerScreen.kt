@@ -1,7 +1,9 @@
 package com.zenkit.clock.timer
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -41,6 +43,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -63,6 +67,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.zenkit.clock.R
 import com.zenkit.clock.alarm.AlarmNotifier
 import com.zenkit.clock.domain.time.Countdown
@@ -108,7 +114,20 @@ fun TimerScreen(viewModel: TimerViewModel) {
     val presets by viewModel.presets.collectAsState()
     val context = LocalContext.current
     // Background timer completion alerts are delivered as notifications; ask before starting one.
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var notificationsAllowed by remember { mutableStateOf(AlarmNotifier.canPostNotifications(context)) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationsAllowed = AlarmNotifier.canPostNotifications(context)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsAllowed = AlarmNotifier.canPostNotifications(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     fun ensureNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlarmNotifier.canPostNotifications(context)) {
             runCatching { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -118,12 +137,17 @@ fun TimerScreen(viewModel: TimerViewModel) {
     // Only tick while at least one timer is running; idle / paused / finished cards are static.
     val hasRunning = timers.any { it.state.status == CountdownState.Status.RUNNING }
     val now = rememberWallClockMillis(100L, active = hasRunning)
-    // Short beep + vibration when a timer finishes while this screen is visible
-    // (background finishes are handled by TimerReceiver's notification, so a state reload
-    // on resume must not re-trigger the in-app alert for an already finished timer).
+    // When a timer finishes while this screen is visible, start the same foreground ringing
+    // service as background finishes so it keeps ringing with「停止 / 再来一次」until dismissed.
     LaunchedEffect(now) {
-        if (viewModel.tick(now).isNotEmpty()) {
-            TimerAlert.trigger(context)
+        val finishedIds = viewModel.tick(now)
+        if (finishedIds.isNotEmpty()) {
+            val finished = viewModel.timers.value.filter { it.id in finishedIds }
+            var fallbackBeep = false
+            finished.forEach { timer ->
+                if (!TimerRingService.start(context, timer)) fallbackBeep = true
+            }
+            if (fallbackBeep) TimerAlert.trigger(context)
         }
     }
 
@@ -146,6 +170,48 @@ fun TimerScreen(viewModel: TimerViewModel) {
                     text = stringResource(R.string.timer_title),
                     modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
                 )
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed) {
+                item(key = "permission") {
+                    ZenCard(modifier = Modifier.fillMaxWidth().animateItem()) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = stringResource(R.string.timer_permission_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.timer_permission_text),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedContentColor(),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(
+                                onClick = {
+                                    haptics(ClockHaptic.CLICK)
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            },
+                                        )
+                                    }
+                                },
+                                interactionSource = remember { MutableInteractionSource() },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.timer_permission_action),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (timers.isNotEmpty()) {

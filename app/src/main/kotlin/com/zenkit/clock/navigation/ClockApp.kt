@@ -1,5 +1,10 @@
 package com.zenkit.clock.navigation
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -65,6 +70,7 @@ import com.zenkit.clock.alarm.AlarmScreen
 import com.zenkit.clock.alarm.AlarmViewModel
 import com.zenkit.clock.stopwatch.StopwatchScreen
 import com.zenkit.clock.stopwatch.StopwatchViewModel
+import com.zenkit.clock.timer.TimerRingService
 import com.zenkit.clock.timer.TimerScreen
 import com.zenkit.clock.timer.TimerViewModel
 import com.zenkit.clock.ui.ClockHaptic
@@ -142,6 +148,27 @@ fun ClockApp(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // 「再来一次」from the timer ring notification restarts a timer while the app stays resumed.
+    DisposableEffect(lifecycleOwner) {
+        val appContext = context.applicationContext
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                timerViewModel.reloadFromRepository()
+            }
+        }
+        val filter = IntentFilter(TimerRingService.ACTION_TIMER_CHANGED)
+        val registered = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                appContext.registerReceiver(receiver, filter)
+            }
+        }.isSuccess
+        onDispose {
+            if (registered) runCatching { appContext.unregisterReceiver(receiver) }
+        }
     }
 
     CompositionLocalProvider(LocalClockNavHidden provides navHidden) {

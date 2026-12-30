@@ -5,13 +5,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.zenkit.clock.domain.time.ThemeMode
 import com.zenkit.clock.navigation.ClockApp
 import com.zenkit.clock.navigation.ClockTab
 import com.zenkit.clock.ui.theme.ClockTheme
@@ -24,8 +27,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         selectedTabOrdinal = savedInstanceState?.getInt(KEY_TAB, ClockTab.ALARM.ordinal)
             ?: tabFromIntent(intent)
+        val repository = (application as ClockApplication).container.repository
         setContent {
-            ClockTheme {
+            val settings by repository.settings.collectAsState()
+            val darkTheme = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            ClockTheme(
+                darkTheme = darkTheme,
+                dynamicColor = settings.dynamicColor,
+                pureBlack = settings.pureBlack,
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,

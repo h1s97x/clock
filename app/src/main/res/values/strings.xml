@@ -239,6 +239,7 @@
     <string name="alarm_skip_next_undo">撤销</string>
     <string name="alarm_ring_label_default">闹钟</string>
     <string name="alarm_settings_title">闹钟设置</string>
+    <string name="settings_section_appearance">外观</string>
     <string name="settings_section_alarm">响铃</string>
     <string name="settings_section_other">其他</string>
     <string name="settings_ring_duration">响铃时长</string>
@@ -257,6 +258,15 @@
     <string name="settings_fade_in_duration">渐响时长</string>
     <string name="settings_fade_in_option">%1$d 秒</string>
     <string name="settings_fade_in_off">关闭</string>
+    <string name="settings_theme">主题</string>
+    <string name="settings_theme_desc">选择浅色、深色或跟随系统</string>
+    <string name="settings_theme_system">跟随系统</string>
+    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_dynamic_color">动态取色</string>
+    <string name="settings_dynamic_color_desc">使用系统壁纸配色（Android 12 及以上）</string>
+    <string name="settings_pure_black">纯黑主题</string>
+    <string name="settings_pure_black_desc">深色模式下使用纯黑背景，适合 OLED 屏幕</string>
     <string name="settings_permissions">权限与后台运行</string>
     <string name="settings_permissions_summary">通知、精确闹钟、电池优化与自启动</string>
     <string name="settings_permissions_notification">通知权限</string>

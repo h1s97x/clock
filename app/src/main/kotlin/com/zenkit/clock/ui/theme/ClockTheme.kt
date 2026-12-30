@@ -1,11 +1,14 @@
 package com.zenkit.clock.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,6 +16,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -171,18 +175,59 @@ private val ClockShapes = Shapes(
 @Composable
 fun ClockTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = false,
+    pureBlack: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val palette = if (darkTheme) DarkPalette else LightPalette
+    val context = LocalContext.current
+    val useDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colorScheme = when {
+        darkTheme && pureBlack -> PureBlackColors
+        useDynamic && darkTheme -> dynamicDarkColorScheme(context)
+        useDynamic -> dynamicLightColorScheme(context)
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
+    val palette = when {
+        darkTheme && pureBlack -> PureBlackPalette
+        darkTheme -> DarkPalette
+        else -> LightPalette
+    }
     CompositionLocalProvider(LocalClockPalette provides palette) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkColors else LightColors,
+            colorScheme = colorScheme,
             shapes = ClockShapes,
             typography = ClockTypography,
             content = content,
         )
     }
 }
+
+private val PureBlackColors = DarkColors.copy(
+    background = Color.Black,
+    surface = Color(0xFF0A0A0A),
+    surfaceDim = Color.Black,
+    surfaceBright = Color(0xFF1A1A1A),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF060606),
+    surfaceContainer = Color(0xFF0A0A0A),
+    surfaceContainerHigh = Color(0xFF101010),
+    surfaceContainerHighest = Color(0xFF161616),
+    surfaceVariant = Color(0xFF121212),
+    outlineVariant = Color(0xFF1E1E1E),
+)
+
+private val PureBlackPalette = DarkPalette.copy(
+    backgroundTop = Color.Black,
+    backgroundBottom = Color.Black,
+    card = Color(0xFF0C0C0C),
+    cardBorder = Color(0xFF1C1C1C),
+    divider = Color(0xFF1A1A1A),
+    navContainer = Color(0xFF0E0E0E),
+    navBorder = Color(0xFF222222),
+    editorField = Color(0xFF121212),
+    dialFaceEdge = Color(0xFF101010),
+)
 
 val LocalClockPalette = staticCompositionLocalOf { LightPalette }
 

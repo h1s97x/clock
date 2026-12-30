@@ -14,6 +14,19 @@ enum class DismissMode(val key: String) {
     }
 }
 
+/** App appearance mode: follow the system, or force light / dark. */
+enum class ThemeMode(val key: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): ThemeMode =
+            entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
 data class ClockSettings(
     /** How long the alarm keeps ringing before stopping on its own, in minutes. */
     val ringDurationMinutes: Int = 5,
@@ -25,6 +38,12 @@ data class ClockSettings(
     val fadeInEnabled: Boolean = true,
     /** Fade-in ramp length in seconds; 0 disables the ramp (options in [FADE_IN_OPTIONS]). */
     val fadeInSeconds: Int = 15,
+    /** Light / dark / follow system. */
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Use Material You wallpaper colors on Android 12+. */
+    val dynamicColor: Boolean = false,
+    /** Use true black surfaces in dark mode (OLED friendly). */
+    val pureBlack: Boolean = false,
 ) {
     companion object {
         val RING_DURATION_OPTIONS = listOf(1, 3, 5, 10)

@@ -9,11 +9,19 @@ import com.zenkit.clock.domain.time.HolidayDataFormat
 import com.zenkit.clock.domain.time.StopwatchState
 import com.zenkit.clock.domain.time.TimerPreset
 import com.zenkit.clock.domain.time.TimerPresets
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.time.ZoneId
 
 class ClockRepository(
     private val store: KeyValueStore,
 ) {
+    private val _settings = MutableStateFlow(loadSettings())
+
+    /** Observable settings snapshot so the activity theme follows changes without polling. */
+    val settings: StateFlow<ClockSettings> = _settings.asStateFlow()
+
     fun loadWorldZoneIds(): List<String> {
         val raw = store.getString(KEY_WORLD_ZONES) ?: return DEFAULT_WORLD_ZONE_IDS
         return StateCodec.decodeZoneIds(raw)
@@ -72,6 +80,7 @@ class ClockRepository(
 
     fun saveSettings(settings: ClockSettings) {
         store.putString(KEY_SETTINGS, StateCodec.encodeSettings(settings))
+        _settings.value = settings
     }
 
     /** Display name of the imported custom ringtone, or null when no name was recorded. */
@@ -183,6 +192,7 @@ class ClockRepository(
             KEY_SYSTEM_RINGTONE_NAME to snapshot.systemRingtoneName.orEmpty(),
         )
         store.putAll(values)
+        _settings.value = StateCodec.decodeSettings(values[KEY_SETTINGS])
         return true
     }
 

@@ -10,6 +10,7 @@ import com.zenkit.clock.domain.time.CustomRingtone
 import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.SchedulePattern
 import com.zenkit.clock.domain.time.ScheduleRule
+import com.zenkit.clock.domain.time.ThemeMode
 import com.zenkit.clock.domain.time.TimerPreset
 import com.zenkit.clock.domain.time.VibrateMode
 import com.zenkit.clock.domain.time.WakeMissionType
@@ -67,6 +68,9 @@ class BackupCodecTest {
             upcomingNotifyEnabled = false,
             fadeInEnabled = true,
             fadeInSeconds = 30,
+            themeMode = ThemeMode.DARK,
+            dynamicColor = true,
+            pureBlack = true,
         ),
         customRingtones = listOf(CustomRingtone(id = 9, name = "我的|铃声", uri = "content://docs/ringtone%201")),
         legacyCustomRingtoneUri = "content://docs/legacy",

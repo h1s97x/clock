@@ -9,6 +9,7 @@ import com.zenkit.clock.domain.time.CustomRingtone
 import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.ScheduleRule
 import com.zenkit.clock.domain.time.StopwatchState
+import com.zenkit.clock.domain.time.ThemeMode
 import com.zenkit.clock.domain.time.TimerPreset
 import com.zenkit.clock.domain.time.VibrateMode
 import com.zenkit.clock.domain.time.WakeMissionType
@@ -303,7 +304,7 @@ object StateCodec {
         }.distinctBy { it.id }
     }
 
-    /** Settings line: `1|ringDurationMinutes|dismissKey|defaultRingtoneKey|upcomingNotify|fadeIn|fadeInSeconds`. */
+    /** Settings line: `1|ringDurationMinutes|dismissKey|defaultRingtoneKey|upcomingNotify|fadeIn|fadeInSeconds|themeKey|dynamicColor|pureBlack`. */
     fun encodeSettings(settings: ClockSettings): String = listOf(
         SETTINGS_VERSION,
         settings.ringDurationMinutes.toString(),
@@ -312,6 +313,9 @@ object StateCodec {
         if (settings.upcomingNotifyEnabled) "1" else "0",
         if (settings.fadeInEnabled) "1" else "0",
         settings.fadeInSeconds.coerceIn(0, 30).toString(),
+        settings.themeMode.key,
+        if (settings.dynamicColor) "1" else "0",
+        if (settings.pureBlack) "1" else "0",
     ).joinToString(FIELD_SEP)
 
     fun decodeSettings(raw: String?): ClockSettings {
@@ -332,6 +336,9 @@ object StateCodec {
                 fadeInSeconds = fields.getOrNull(6)?.toIntOrNull()
                     ?.takeIf { it in ClockSettings.FADE_IN_OPTIONS }
                     ?: defaultFadeSeconds,
+                themeMode = ThemeMode.fromKey(fields.getOrNull(7)),
+                dynamicColor = fields.getOrNull(8) == "1",
+                pureBlack = fields.getOrNull(9) == "1",
             )
         }.getOrDefault(ClockSettings())
     }

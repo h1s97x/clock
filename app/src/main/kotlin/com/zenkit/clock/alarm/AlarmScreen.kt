@@ -101,6 +101,7 @@ import com.zenkit.clock.domain.time.DismissMode
 import com.zenkit.clock.domain.time.HolidayDataInfo
 import com.zenkit.clock.domain.time.SchedulePattern
 import com.zenkit.clock.domain.time.ScheduleRule
+import com.zenkit.clock.domain.time.ThemeMode
 import com.zenkit.clock.domain.time.TimeFormat
 import com.zenkit.clock.domain.time.VibrateMode
 import com.zenkit.clock.domain.time.WakeMissionType
@@ -157,7 +158,7 @@ private enum class AlarmDialog {
     SHIFT_CYCLE,
 }
 
-private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, FADE_IN, HOLIDAYS, PERMISSIONS, ABOUT, PRIVACY }
+private enum class SettingsDialog { RING_DURATION, DISMISS_MODE, DEFAULT_RINGTONE, FADE_IN, THEME_MODE, HOLIDAYS, PERMISSIONS, ABOUT, PRIVACY }
 
 private sealed interface AlarmPage {
     data object List : AlarmPage
@@ -2092,6 +2093,13 @@ private fun currentFadeSeconds(settings: ClockSettings): Int =
     if (settings.fadeInEnabled) settings.fadeInSeconds.coerceIn(0, 30) else 0
 
 @Composable
+private fun themeModeName(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> stringResource(R.string.settings_theme_system)
+    ThemeMode.LIGHT -> stringResource(R.string.settings_theme_light)
+    ThemeMode.DARK -> stringResource(R.string.settings_theme_dark)
+}
+
+@Composable
 private fun fadeInLabel(settings: ClockSettings): String {
     val seconds = currentFadeSeconds(settings)
     return if (seconds == 0) {
@@ -2188,6 +2196,47 @@ private fun AlarmSettingsPage(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "section-appearance") {
+                SectionLabel(stringResource(R.string.settings_section_appearance))
+            }
+            item(key = "card-appearance") {
+                ZenCard {
+                    Column {
+                        SettingsRow(
+                            title = stringResource(R.string.settings_theme),
+                            subtitle = stringResource(R.string.settings_theme_desc),
+                            value = themeModeName(settings.themeMode),
+                            onClick = { dialog = SettingsDialog.THEME_MODE },
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            RowDivider()
+                            SettingsRow(
+                                title = stringResource(R.string.settings_dynamic_color),
+                                subtitle = stringResource(R.string.settings_dynamic_color_desc),
+                                trailing = {
+                                    ClockSwitch(
+                                        checked = settings.dynamicColor,
+                                        onCheckedChange = { onUpdate(settings.copy(dynamicColor = it)) },
+                                        contentDescription = stringResource(R.string.settings_dynamic_color),
+                                    )
+                                },
+                            )
+                        }
+                        RowDivider()
+                        SettingsRow(
+                            title = stringResource(R.string.settings_pure_black),
+                            subtitle = stringResource(R.string.settings_pure_black_desc),
+                            trailing = {
+                                ClockSwitch(
+                                    checked = settings.pureBlack,
+                                    onCheckedChange = { onUpdate(settings.copy(pureBlack = it)) },
+                                    contentDescription = stringResource(R.string.settings_pure_black),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
             item(key = "section-alarm") {
                 SectionLabel(stringResource(R.string.settings_section_alarm))
             }
@@ -2384,6 +2433,18 @@ private fun AlarmSettingsPage(
             onSelect = { index ->
                 val seconds = ClockSettings.FADE_IN_OPTIONS[index]
                 onUpdate(settings.copy(fadeInEnabled = seconds > 0, fadeInSeconds = seconds))
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
+        SettingsDialog.THEME_MODE -> ChoiceDialog(
+            title = stringResource(R.string.settings_theme),
+            options = ThemeMode.entries.map { mode ->
+                ChoiceOption(label = themeModeName(mode), selected = mode == settings.themeMode)
+            },
+            onSelect = { index ->
+                onUpdate(settings.copy(themeMode = ThemeMode.entries[index]))
                 dialog = null
             },
             onDismiss = { dialog = null },

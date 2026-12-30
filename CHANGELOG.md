@@ -4,6 +4,15 @@ All notable changes to Clock will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## [0.0.3] - 2026-12-31
+
+### 变更
+
+- 版本号升级：`VERSION_NAME=0.0.3`、`VERSION_CODE=3`，包名 / `applicationId` 未改动。
+- 排班 / 调休规则引擎：闹钟新增大小周（大周 / 小周交替，可设当前周为大周或小周作为起点）、做 N 休 M 轮班（内置 4 休 2、4 休 3、5 休 3、6 休 4 周期选项）、规则引擎支持单日指定响 / 不响覆盖（最多 64 条，暂无编辑页入口）与节假日 / 调休补班适配；编辑页实时预览未来三次响铃时间；新增 `SchedulePattern` / `ScheduleRule` 领域模型与 `Alarms.upcomingTriggers`，闹钟状态编码升级到 v3 并兼容读取 v1 / v2 旧数据。
+- 响铃与防误关：全屏响铃页新增左滑稍后提醒、右滑关闭手势（滑过屏宽约 32% 或快速甩动且位移过 12% 屏宽时松手生效，底部显示手势与松手确认提示；稍后提醒用尽时左滑带阻力且不触发）；闹钟列表卡片对已开启的重复闹钟新增「跳过下一次」与「撤销」，跳过后重排到再下一次，响铃 / 编辑后自动清理。
+- 新增 4 个测试类 / 33 项纯逻辑单测（`ScheduleRuleTest`、`StateCodecV3Test`、`RingSwipeTest`、`AlarmSkipNextViewModelTest`），合计 50 个测试类 / 334 项，全部通过。
+
 ## [0.0.2] - 2026-12-30
 
 ### 变更

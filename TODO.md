@@ -1,6 +1,12 @@
 # TODO — 未验清单 / 已知限制 / 后续候选
 
-> 更新于 2027-01-01（第四批：桌面时钟小组件样式 / 主题 / 显示秒配置、下一闹钟小组件与自动刷新已实现并补单测，尚待真机 / 模拟器验证；涉及真机 / 模拟器的项继续留在下方清单）。已完成的功能与修复见 [CHANGELOG.md](CHANGELOG.md)。
+> 更新于 2027-01-01（第五批：CI 与覆盖率铺设——补齐 PR 检查流水线、启用 Kover 行覆盖率门槛并同步文档，未改业务功能；各批涉及真机 / 模拟器的未验项继续留在下方清单）。已完成的功能与修复见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 0.0.7（CI 与覆盖率铺设）
+
+- **已完成**：CNB `.cnb.yml` 移除遗留骨架检查，`main.push` 的 `build-and-test` 与新增的 `main.pull_request` 的 `pull-request-check` 均运行 `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:ktlintCheck`、`:app:koverXmlReportDebug`、`:app:koverVerifyDebug`；`sync-to-github` 仍只在 `main.push` 执行，PR 作业不引用密钥。`app/build.gradle.kts` 增加 Kover debug 变体验证规则（行覆盖率最低 18%，`minBound(18)`，按当前 22.72% 基线留约 5 个百分点余量）；README 增加「CI 与覆盖率」章节，`docs/ENGINEERING.md` 更新到当前基线。
+- **静态验证**：JVM 单测 382 项全过（61 个测试类），`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:ktlintCheck`、`:app:koverXmlReportDebug`、`:app:koverVerifyDebug` 均通过；覆盖率（debug 变体，JVM 单测）：行 22.72%（1919 / 8448）、指令 18.36%（14932 / 81349）、分支 27.10%（1069 / 3945）、方法 30.78%（377 / 1225）、类 42.72%（88 / 206）；版本号 `0.0.7`（`VERSION_CODE=7`），未申请 `INTERNET` 权限，未引入新运行时依赖或第三方 SDK。
+- **未验证**：CNB 远端的 `main.push` 构建、`pull_request` 触发、Docker 构建 / Gradle 缓存与 GitHub 同步未在本机实测，仅验证了 `.cnb.yml` YAML 结构与本地等效 Gradle 命令；未启动模拟器 / 真机。
 
 ## 零（第四批，0.0.6）待真机 / 模拟器验证
 

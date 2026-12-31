@@ -4,6 +4,29 @@ All notable changes to Clock will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## [0.0.7] - 2027-01-01
+
+本版本为 CI 与覆盖率工程铺设：补齐 PR 检查流水线并启用 Kover 覆盖率门槛；不改变业务功能、不新增运行时依赖；版本号由 0.0.6 升至 0.0.7（`VERSION_CODE=7`）。
+
+### 新增
+
+- CNB `.cnb.yml` 新增 `main.pull_request` 的 `pull-request-check` 流水线：PR 创建、重新打开或源分支推送时，与 `main.push` 的 `build-and-test` 一样运行 `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:ktlintCheck`、`:app:koverXmlReportDebug`、`:app:koverVerifyDebug`；`sync-to-github` 仍仅在 `main.push` 执行，PR 作业不引用密钥；移除遗留的骨架检查作业。
+- `app/build.gradle.kts` 新增 Kover debug 变体验证规则：行覆盖率最低 18%（`minBound(18)`），低于门槛时 `:app:koverVerifyDebug` 失败并阻断流水线；Kover 插件保持 `0.9.11`，未新增运行时依赖。
+- `README.md` 新增「CI 与覆盖率」章节；`docs/ENGINEERING.md` 更新为当前 61 个测试类 / 382 项单测与最新覆盖率基线；`TODO.md` 同步 0.0.7 工程记录与未验证项。
+
+### 变更
+
+- 覆盖率基线（2027-01-01，`:app` debug 变体，仅 JVM 单测）：行 22.72%（1919 / 8448）、指令 18.36%（14932 / 81349）、分支 27.10%（1069 / 3945）、方法 30.78%（377 / 1225）、类 42.72%（88 / 206）。门槛 18% 按当前行覆盖率留约 5 个百分点余量，用于防止覆盖率回退；统计范围包含 Compose UI、`BuildConfig` 等，不含 `androidTest` / 真机插桩。
+- 版本号 `0.0.6` → `0.0.7`（`VERSION_CODE=7`）；未申请 `INTERNET` 权限，未引入第三方 SDK。
+
+### 验证
+
+- `:app:testDebugUnitTest`：382 项测试全部通过（61 个测试类）。
+- `:app:assembleDebug`：构建成功，`app/build/outputs/apk/debug/app-debug.apk`，12,249,040 字节（约 11.68 MB）。
+- `:app:ktlintCheck`：通过（0 项告警）。
+- `:app:koverXmlReportDebug` 与 `:app:koverVerifyDebug`：通过；已临时将门槛提高到 99 验证 `koverVerifyDebug` 会因行覆盖率不足报 `Rule violated` 并失败，随后恢复 18。
+- 未启动模拟器 / 真机；CNB 远端 `main.push`、`pull_request` 触发、Docker 构建 / Gradle 缓存与 GitHub 同步未在本机实测，仅验证 `.cnb.yml` 结构与本地等效 Gradle 命令。
+
 ## [0.0.6] - 2027-01-01
 
 ### 新增

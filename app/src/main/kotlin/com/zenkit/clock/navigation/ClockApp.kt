@@ -81,6 +81,8 @@ import com.zenkit.clock.ui.rememberClockHaptics
 import com.zenkit.clock.ui.rememberPressedScale
 import com.zenkit.clock.ui.theme.ClockDesign
 import com.zenkit.clock.ui.theme.ClockPillShape
+import com.zenkit.clock.widget.ClockWidgetProvider
+import com.zenkit.clock.widget.NextAlarmWidgetProvider
 import com.zenkit.clock.worldclock.WorldClockScreen
 import com.zenkit.clock.worldclock.WorldClockViewModel
 
@@ -154,6 +156,8 @@ fun ClockApp(
                 timerViewModel.reloadAllFromRepository()
                 worldClockViewModel.reloadFromRepository()
                 (context.applicationContext as? ClockApplication)?.rescheduleTimers()
+                ClockWidgetProvider.requestRefresh(context)
+                NextAlarmWidgetProvider.requestRefresh(context)
             }
             restored
         }

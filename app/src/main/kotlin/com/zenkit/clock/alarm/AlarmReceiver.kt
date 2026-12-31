@@ -8,6 +8,7 @@ import com.zenkit.clock.domain.time.Alarms
 import com.zenkit.clock.domain.time.ChinaHolidays
 import com.zenkit.clock.domain.time.RingAlert
 import com.zenkit.clock.widget.ClockWidgetProvider
+import com.zenkit.clock.widget.NextAlarmWidgetProvider
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -40,8 +41,9 @@ class AlarmReceiver : BroadcastReceiver() {
             nowMillis = System.currentTimeMillis(),
             calendar = ChinaHolidays.calendar,
         )
-        // A one-shot alarm just disabled itself; keep the home screen widget's next-alarm line fresh.
+        // A one-shot alarm just disabled itself; keep the home screen widgets' next-alarm lines fresh.
         ClockWidgetProvider.requestRefresh(context)
+        NextAlarmWidgetProvider.requestRefresh(context)
         RingLauncher.start(context, RingAlert.fromAlarm(alarm, settings))
     }
 

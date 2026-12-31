@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.zenkit.clock.ClockApplication
+import com.zenkit.clock.widget.ClockWidgetProvider
+import com.zenkit.clock.widget.NextAlarmWidgetProvider
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -12,6 +14,8 @@ class BootReceiver : BroadcastReceiver() {
         // Reboots reset elapsedRealtime; pause a running stopwatch before any screen restores it.
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) app.recoverStopwatchAfterReboot()
         app.rescheduleAlarms()
+        ClockWidgetProvider.requestRefresh(context)
+        NextAlarmWidgetProvider.requestRefresh(context)
     }
 
     private companion object {

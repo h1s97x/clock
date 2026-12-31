@@ -143,6 +143,7 @@ import com.zenkit.clock.ui.theme.ClockLargeShape
 import com.zenkit.clock.ui.theme.ClockPillShape
 import com.zenkit.clock.ui.theme.ClockSmallShape
 import com.zenkit.clock.widget.ClockWidgetProvider
+import com.zenkit.clock.widget.NextAlarmWidgetProvider
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -203,8 +204,11 @@ fun AlarmScreen(
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
-    // Keep placed home screen widgets in sync with alarm and holiday data edits.
-    LaunchedEffect(alarms, holidayData) { ClockWidgetProvider.requestRefresh(context) }
+    // Keep placed home screen widgets in sync with alarm, holiday and settings edits.
+    LaunchedEffect(alarms, holidayData, settings) {
+        ClockWidgetProvider.requestRefresh(context)
+        NextAlarmWidgetProvider.requestRefresh(context)
+    }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun ensureNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !AlarmNotifier.canPostNotifications(context)) {

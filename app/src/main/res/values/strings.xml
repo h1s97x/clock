@@ -343,8 +343,25 @@
     <string name="settings_backup_cancel">取消</string>
 
     <string name="widget_clock_label">时钟</string>
-    <string name="widget_clock_description">桌面数字时钟，显示当前时间、日期与下一条闹钟</string>
+    <string name="widget_clock_description">桌面时钟小组件，可选数字或模拟指针样式与主题</string>
     <string name="widget_next_alarm_none">暂无闹钟</string>
+    <string name="widget_alarm_label">下一闹钟</string>
+    <string name="widget_alarm_description">显示下一个开启的闹钟与倒计时，点按直达闹钟页</string>
+    <string name="widget_alarm_title">下一条闹钟</string>
+    <string name="widget_alarm_empty">暂无已开启的闹钟</string>
+    <string name="widget_config_title">桌面时钟小组件</string>
+    <string name="widget_config_style">样式</string>
+    <string name="widget_config_style_digital">数字时钟</string>
+    <string name="widget_config_style_analog">模拟指针钟</string>
+    <string name="widget_config_theme">主题</string>
+    <string name="widget_config_theme_system">跟随系统</string>
+    <string name="widget_config_theme_follow_app">跟随应用主题</string>
+    <string name="widget_config_theme_light">浅色</string>
+    <string name="widget_config_theme_dark">深色</string>
+    <string name="widget_config_show_seconds">显示秒</string>
+    <string name="widget_config_show_seconds_desc">仅数字时钟生效；模拟指针钟每分钟刷新一次</string>
+    <string name="widget_config_cancel">取消</string>
+    <string name="widget_config_done">完成</string>
 
     <string-array name="alarm_weekday_short">
         <item>一</item>

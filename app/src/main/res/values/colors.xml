@@ -6,4 +6,14 @@
     <color name="widget_clock_text_primary">#1B1D21</color>
     <color name="widget_clock_text_secondary">#6B7280</color>
     <color name="widget_clock_accent">#5B5FE6</color>
+    <color name="widget_clock_background_light">#FFFFFF</color>
+    <color name="widget_clock_stroke_light">#E3E6EC</color>
+    <color name="widget_clock_text_primary_light">#1B1D21</color>
+    <color name="widget_clock_text_secondary_light">#6B7280</color>
+    <color name="widget_clock_accent_light">#5B5FE6</color>
+    <color name="widget_clock_background_dark">#171A21</color>
+    <color name="widget_clock_stroke_dark">#2A2F3A</color>
+    <color name="widget_clock_text_primary_dark">#F5F7FA</color>
+    <color name="widget_clock_text_secondary_dark">#9AA1AC</color>
+    <color name="widget_clock_accent_dark">#8E93FF</color>
 </resources>
